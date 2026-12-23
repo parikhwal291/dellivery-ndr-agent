@@ -63,6 +63,10 @@ _DATE_REPLY = re.compile(
 )
 
 
+def is_date_reply(text: str) -> bool:
+    return _DATE_REPLY.fullmatch(text.strip().casefold()) is not None
+
+
 def _read_date(value, today):
     if "-" in value:
         return date.fromisoformat(value)
@@ -89,7 +93,7 @@ def schedule_step(case: "Conversation", text: str, *, received_at: datetime,
         if intent.kind not in ("affirm", "reattempt"):
             return None
     if not active and case.reason_code not in ("CUSTOMER_NOT_REACHABLE", "FUTURE_DELIVERY_REQUESTED"):
-        if intent.kind != "reattempt":
+        if intent.kind != "reattempt" and not explicit:
             return None
     if not explicit and intent.kind not in ("reattempt", "affirm", "deny", "clarify", "language"):
         return None

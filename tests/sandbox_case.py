@@ -46,21 +46,22 @@ class SandboxCase(unittest.TestCase):
         self.enterContext(patch("opt_out.sleep"))
         self.enterContext(patch("reattempts.sleep"))
 
-    def cleanup(self):
+    def cleanup(self, account=None):
+        account = account or self.account
         try:
-            self._remove_records(self.db)
+            self._remove_records(self.db, account)
         except psycopg.OperationalError:
             # A dropped connection must not leave a fictional case on the desk.
             with connect_database(google_dns=self.dns) as fresh:
-                self._remove_records(fresh)
+                self._remove_records(fresh, account)
 
-    def _remove_records(self, db):
+    def _remove_records(self, db, account):
         with db.transaction():
             for table in ("messages", "timeline_events", "actions"):
                 db.execute(f"""DELETE FROM ndr.{table} WHERE conversation_id IN
-                    (SELECT id FROM ndr.conversations WHERE account_ref = %s)""", (self.account,))
+                    (SELECT id FROM ndr.conversations WHERE account_ref = %s)""", (account,))
             for table in ("conversations", "shipments", "opt_outs"):
-                db.execute(f"DELETE FROM ndr.{table} WHERE account_ref = %s", (self.account,))
+                db.execute(f"DELETE FROM ndr.{table} WHERE account_ref = %s", (account,))
 
     def start(self, label="one", customer="fake", language="en"):
         row = Report(label, label, "Demo", customer, "CUSTOMER_NOT_REACHABLE",
@@ -109,16 +110,25 @@ class RouteCase(SandboxCase):
         self.api = self.enterContext(TestClient(app))
         self.attempts = []
 
+    def check_messages(self, response, *, start=False):
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(self.secret, response.text)
+        result = response.json()
+        self.assertEqual(set(result), {"conversation_id", "messages"} if start else {"messages"})
+        self.assertIsInstance(result["messages"], list)
+        for item in result["messages"]:
+            self.assertEqual(set(item), {"text"})
+            self.assertIsInstance(item["text"], str)
+            self.assertTrue(item["text"].strip())
+        return result
+
     def open_chat(self):
         response = self.api.post(self.path, json={"awb": "demo", "tms_api_key": self.secret})
-        self.assertEqual(response.status_code, 200)
-        result = response.json()
+        result = self.check_messages(response, start=True)
         self.cid = result["conversation_id"]
         return result["messages"]
 
     def say(self, text):
         response = self.api.post(f"{self.path}/{self.cid}/messages", json={"text": text})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.json()), ["messages"])
-        replies = response.json()["messages"]
+        replies = self.check_messages(response)["messages"]
         return replies[0]["text"] if replies else None

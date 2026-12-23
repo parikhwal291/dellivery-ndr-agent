@@ -71,6 +71,17 @@ Use one web process. When `POLLING_ENABLED=1`, a separate worker also checks for
 
 Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. The routes can opt out a contact, book a reattempt, update an address, switch payment mode or confirm a return in the sandbox. Use fictional sandbox identities.
 
+The start request looks up the supplied tracking number with the supplied key and chooses the latest open attempt. Repeating it for the same report returns the saved conversation ID without creating another greeting. Separate sandbox keys keep separate histories even for the same tracking number. A disabled route returns HTTP 404. A missing session after restart also returns 404, so reconnect through the start route.
+
+The message request waits for the app to finish its decision and any bounded write verification. A normal response contains a `messages` list. An empty list means the bot has nothing to send, including after STOP or human takeover. Both routes use the same conversation logic in `orchestrator.py`. No model key is needed.
+
+To check the judge interface locally with simulated TMS responses, run this from the repository root in PowerShell. The database tests need a configured Neon connection and create temporary fictional records. Enable the optional DNS workaround only on machines that need it.
+
+```powershell
+$env:RUN_NEON_TESTS="1"
+.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -p test_eval_contract.py -v
+```
+
 For payment and return requests the customer must first choose an action, then confirm that specific change. A payment claim goes to desk review. The TMS handles the payment link. A prepaid setting tells us which payment method is selected. It does not establish that money was received.
 
 The simulated TMS tests use the shipment field `payment_mode` with values `cod` and `prepaid`, and the shipment status `RTO` for a confirmed return. The app also recognises `RTO_INITIATED` and `RTO_CONFIRMED`. Verify these fields against the hosted sandbox before judging. If the app cannot verify the result, it keeps the change pending.
