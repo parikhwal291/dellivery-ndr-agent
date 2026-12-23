@@ -13,3 +13,11 @@ I used Codex to help plan and build the pilot. The checks below describe what we
 | Deployment | Drafted the Render Free setup guide and researched hosting, monitoring, database and model limits. | Checked provider documentation and the public health response. The Gemini project quota and Neon idle behaviour still need verification. |
 
 The discovery figures describe the supplied sample. Measuring delivery improvement requires follow-up outcomes from a live pilot.
+
+## 23 December 2026
+
+Codex drafted the Postgres tables, shared the connection code between the two database commands and wrote checks using fictional reports. I chose one conversation per failure report so a second delivery attempt can have its own history. The database also tracks pending changes across all reports for the same shipment.
+
+On Neon, the preview rejected a duplicate case, a repeated confirmation, a second reminder, a duplicate contact block and a competing booking while the first was unverified. The STOP action could still proceed. The preview rolled back. A fresh connection verified six empty tables in the installed `ndr` schema. The existing health test passed.
+
+The next test is to save the request key before calling the TMS and reuse it after a lost reply. Database checks alone establish only the local part of duplicate prevention.
