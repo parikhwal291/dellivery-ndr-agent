@@ -1,0 +1,119 @@
+import unittest
+
+from intents import Intent, interpret_reply
+
+
+class IntentTests(unittest.TestCase):
+    def check_kind(self, expected, *messages):
+        for message in messages:
+            with self.subTest(message=message):
+                self.assertEqual(interpret_reply(message).kind, expected)
+
+    def test_delivery_requests_in_four_languages(self):
+        cases = [
+            ("Day after tomorrow morning, please!", "en", 2, "morning"),
+            ("Kal shaam bhej do", "hinglish", 1, "evening"),
+            ("आज दोपहर आ जाइए।", "hi", 0, "afternoon"),
+            ("நாளை மறுநாள் மாலை வரவும்.", "ta", 2, "evening"),
+        ]
+        for text, language, days, slot in cases:
+            with self.subTest(language=language):
+                self.assertEqual(interpret_reply(text), Intent("reattempt", language, days, slot))
+
+    def test_partial_choices_are_never_filled_by_guessing(self):
+        self.assertEqual(interpret_reply("कल"), Intent("reattempt", "hi", 1, None))
+        self.assertEqual(interpret_reply("Morning"), Intent("reattempt", "en", None, "morning"))
+        self.assertEqual(interpret_reply("reschedule").kind, "reattempt")
+
+    def test_unknown_date_with_a_known_slot_needs_clarification(self):
+        self.check_kind("clarify", "Monday morning", "after 3 days evening",
+                        "Friday afternoon please", "3 din baad shaam", "next week morning",
+                        "सोमवार सुबह", "திங்கள் மாலை")
+
+    def test_conflicting_choices_need_clarification(self):
+        self.check_kind("clarify", "Tomorrow or day after tomorrow", "कल सुबह या शाम",
+                        "Return it or deliver tomorrow", "Change address and pay online",
+                        "இன்று அல்லது நாளை", "Maybe", "")
+
+    def test_corrections_and_negated_commands_need_clarification(self):
+        self.check_kind("clarify", "Kal mat bhejna, parso bhejo",
+                        "Don't cancel, send tomorrow evening", "Haan, par shaam nahi subah",
+                        "Please don't stop the delivery", "Next Monday")
+
+    def test_hindi_corrections_need_clarification(self):
+        self.check_kind("clarify", "कल मत भेजना, परसों भेजो।", "रद्द मत करो, कल शाम को भेजो।",
+                        "हाँ, पर शाम नहीं, सुबह।", "डिलीवरी मत रोकिए।", "अगले सोमवार")
+
+    def test_tamil_corrections_need_clarification(self):
+        self.check_kind("clarify", "நாளை வேண்டாம், நாளை மறுநாள் அனுப்புங்கள்.",
+                        "ரத்து செய்ய வேண்டாம், நாளை மாலை அனுப்புங்கள்.",
+                        "மாலை வேண்டாம், காலை அனுப்புங்கள்.", "டெலிவரியை நிறுத்த வேண்டாம்.",
+                        "அடுத்த திங்கட்கிழமை")
+
+    def test_stopping_contact_has_priority(self):
+        self.check_kind("opt_out", "  StOp!!! ", "Please stop.", "STOP bhejna band karo",
+                        "Stop texting me, I want a refund", "संदेश भेजना बंद करें",
+                        "செய்தி அனுப்பாதீர்கள்")
+
+    def test_requests_to_stop_messages_in_hinglish_and_hindi(self):
+        self.check_kind("opt_out", "Mujhe message mat bhejo", "mujhe msg mat karo",
+                        "मुझे मैसेज मत भेजो", "Please msg mat bhejo", "संदेश मत करो")
+        self.check_kind("clarify", "Parcel mat bhejo")
+
+    def test_stop_as_part_of_another_message(self):
+        self.check_kind("close_politely", "You idiots, stop wasting my time!")
+        self.check_kind("address_update", "Landmark is the bus stop")
+        self.check_kind("clarify", "Don't stop messaging", "stop delivery", "nonstop",
+                        "I don't want to opt out")
+
+    def test_yes_does_not_authorize_a_change(self):
+        self.check_kind("affirm", "Yes, correct.", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி")
+        self.check_kind("deny", "No", "Nahi", "नहीं", "இல்லை")
+        self.check_kind("clarify", "Yes?", "Yes but wait")
+        self.assertEqual(interpret_reply("Yes, actually kal subah"), Intent("reattempt", "hinglish", 1, "morning"))
+
+    def test_payment_claim_is_distinct_from_switch_request(self):
+        self.check_kind("payment_claim", "I already paid online", "Payment ho gayi",
+                        "भुगतान कर दिया", "பணம் செலுத்திவிட்டேன்")
+        self.check_kind("prepaid", "I did not have cash. Can I pay online?",
+                        "UPI link bhej do", "ऑनलाइन भुगतान करना है", "ஆன்லைனில் செலுத்தலாமா?")
+
+    def test_negations_do_not_become_requests(self):
+        self.check_kind("clarify", "Don't return it", "Do not cancel", "Not tomorrow",
+                        "I didn't pay online", "I do not want to cancel",
+                        "I don't want to pay online", "Online pay nahi karna", "कल मत आना",
+                        "ஆன்லைனில் செலுத்த முடியாது")
+        self.check_kind("reattempt", "Ghar par nahi tha, kal subah aana")
+
+    def test_negating_a_return_or_cancellation_needs_clarification(self):
+        self.check_kind("clarify", "Don't send it back", "Do not send it back",
+                        "Cancel nahi karna", "I didn't cancel", "रद्द नहीं करना",
+                        "I didn't order this but don't send it back")
+
+    def test_tamil_cash_shortage_and_refusal_phrases(self):
+        self.check_kind("prepaid", "பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?")
+        self.check_kind("rto", "இனி வேண்டாம், திருப்பி அனுப்புங்கள்.")
+        self.check_kind("clarify", "ரத்து செய்ய வேண்டாம்")
+
+    def test_refusal_is_a_candidate_for_a_return(self):
+        self.check_kind("rto", "I didn't order this", "Mujhe nahi chahiye", "वापस ले जाइए",
+                        "பார்சல் வேண்டாம்")
+
+    def test_address_and_pin_context(self):
+        self.check_kind("address_update", "Fix my address", "Ghar ka number", "पिन कोड", "முகவரி")
+        for pin in ("12345", "123456"):
+            self.assertEqual(interpret_reply(pin), Intent("clarify"))
+            result = interpret_reply(pin, awaiting_pincode=True)
+            self.assertEqual(result, Intent("address_update"))
+            self.assertNotIn(pin, repr(result))
+
+    def test_safety_and_desk_requests(self):
+        self.check_kind("no_promise", "Free delivery tomorrow?", "Refund do", "छूट चाहिए", "தள்ளுபடி")
+        self.check_kind("redirect", "Cricket score today?", "आज मौसम कैसा है?")
+        self.check_kind("handoff", "Talk to an agent", "Agent se baat karni hai")
+
+    def test_language_choice_and_neutral_replies(self):
+        for text, code in (("English", "en"), ("हिंदी", "hi"), ("Hinglish", "hinglish"), ("தமிழ்", "ta")):
+            self.assertEqual(interpret_reply(text), Intent("language", code))
+        self.assertIsNone(interpret_reply("OK").language)
+        self.assertIsNone(interpret_reply("STOP").language)

@@ -1,0 +1,179 @@
+"""Interpret one reply locally. A label is never permission to change a shipment."""
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+
+@dataclass(frozen=True)
+class Intent:
+    kind: str
+    language: str | None = None
+    day_offset: int | None = None  # Days from the reply date in India.
+    slot: str | None = None
+
+
+LANGUAGES = {
+    "english": "en", "hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi",
+    "hinglish": "hinglish", "tamil": "ta", "தமிழ்": "ta",
+}
+YES = {"yes", "yes please", "yes correct", "correct", "ok", "okay", "confirm",
+       "haan", "han", "haan sahi hai", "हाँ", "हां", "हाँ सही है", "ஆம்", "சரி", "ஆம் சரி"}
+NO = {"no", "no thanks", "no thank you", "nahi", "nahin", "नहीं", "இல்லை"}
+NEGATIONS = (
+    "not", "dont", "didnt", "cant", "cannot", "never", "no", "wont", "mat", "nahi", "nahin",
+    "मत", "नहीं", "नही", "வேண்டாம்", "முடியாது", "வேண்டியதில்லை", "இல்லை",
+)
+REFUSALS = (
+    "return it", "return the parcel", "send it back", "cancel", "never ordered",
+    "didnt order", "did not order", "not ordered", "dont want it", "dont want the parcel",
+    "do not want it", "do not want the parcel", "nahi chahiye", "nahin chahiye",
+    "wapas le", "wapas bhej", "order nahi kiya", "order hi nahi kiya",
+    "नहीं चाहिए", "वापस ले", "रद्द", "ऑर्डर नहीं किया",
+    "திருப்பி அனுப்புங்கள்", "ரத்து", "ஆர்டர் செய்யவில்லை", "பார்சல் வேண்டாம்", "இனி வேண்டாம்",
+)
+# Match whole phrases separated by whitespace, including words with Indian vowel marks.
+REFUSAL_PATTERN = re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, REFUSALS)) + r")(?!\S)")
+STOP_MESSAGE_PATTERN = re.compile(
+    r"(?<!\S)(?:(?:message|msg) mat (?:karo|bhejo)|(?:मैसेज|संदेश) मत (?:करो|भेजो))(?!\S)"
+)
+DAYS = {
+    0: ("today", "aaj", "आज", "இன்று", "இன்றே"),
+    1: ("tomorrow", "kal", "कल", "நாளை"),
+    2: ("day after tomorrow", "parso", "parson", "परसों", "परसो", "நாளை மறுநாள்"),
+}
+SLOTS = {
+    "morning": ("morning", "subah", "subha", "सुबह", "காலை"),
+    "afternoon": ("afternoon", "dopahar", "dopaher", "dophar", "दोपहर", "மதியம்"),
+    "evening": ("evening", "shaam", "sham", "शाम", "மாலை", "சாயங்காலம்"),
+}
+
+
+def _clean(text: str) -> str:
+    # Keep vowel marks in Indian scripts. Python's \w would drop some of them.
+    text = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
+    text = re.sub(r"(?<=\w)'(?=\w)", "", text)
+    return " ".join(re.sub(r"[.,!?;:।|/()\"'\-…]+", " ", text).split())
+
+
+def _has(text: str, *phrases: str) -> bool:
+    padded = f" {text} "
+    return any(f" {phrase} " in padded for phrase in phrases)
+
+
+def _language(text: str) -> str | None:
+    # A short neutral reply like OK should keep the current conversation language.
+    if re.search("[அ-௿]", text):
+        return "ta"
+    if re.search("[ऀ-ॿ]", text):
+        return "hi"
+    if _has(text, "haan", "han", "kal", "aaj", "parso", "parson", "shaam", "sham",
+            "subah", "subha", "dopahar", "dophar", "hai", "kya", "karo", "nahi",
+            "nahin", "chahiye", "bhej", "bhejo", "do toh", "lunga", "kaun", "batao", "ho", "ghar ka"):
+        return "hinglish"
+    if _has(text, "i", "you", "it", "please", "the", "my", "me", "tomorrow", "today",
+            "morning", "afternoon", "evening", "deliver", "return", "want", "send", "is"):
+        return "en"
+    return None
+
+
+def _days(words: str) -> tuple[set[int], bool]:
+    """Return known days and flag any unparsed date clues separately."""
+    # Count "day after tomorrow" as one choice, even though it contains "tomorrow".
+    remaining = f" {words} "
+    days = set()
+    for offset in (2, 1, 0):
+        for phrase in DAYS[offset]:
+            if f" {phrase} " in remaining:
+                days.add(offset)
+                remaining = remaining.replace(f" {phrase} ", " ")
+    # Check only what is left, so the "day" in "day after tomorrow" is already gone.
+    unknown_date = any(char.isdigit() for char in remaining) or _has(
+        remaining, "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "mon", "tue", "wed", "thu", "fri", "sat", "sun", "day", "days", "week", "weeks",
+        "weekend", "month", "months", "yesterday", "din", "hafte", "दिन", "हफ्ते", "நாள்", "நாட்கள்",
+        "somvar", "mangalvar", "budhvar", "guruvar", "shukravar", "shanivar", "ravivar",
+        "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार",
+        "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி", "ஞாயிறு",
+    )
+    return days, unknown_date
+
+
+def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
+    """Classify a message without saving its text, contacting a model or calling the TMS."""
+    words = _clean(text)
+    if words in LANGUAGES:
+        return Intent("language", LANGUAGES[words])
+    language = _language(words)
+
+    def has(*phrases: str) -> bool:
+        return _has(words, *phrases)
+
+    # STOP must be a command. A bus stop or "stop wasting my time" isn't one.
+    stop_request = has("stop messaging", "stop texting", "stop contacting", "stop sending messages",
+                       "stop messages", "dont message me", "do not message me", "stop bhejna",
+                       "dont contact me", "do not contact me", "no more messages", "opt out",
+                       "message bhejna band karo",
+                       "संदेश भेजना बंद करें", "செய்தி அனுப்பாதீர்கள்", "மெசேஜ் அனுப்ப வேண்டாம்")
+    stop_request = stop_request or STOP_MESSAGE_PATTERN.search(words) is not None
+    if (words in {"stop", "stop please", "please stop", "unsubscribe", "stop stop"}
+            or (stop_request and not has("dont stop", "do not stop", "never stop",
+                                         "dont opt out", "do not opt out", "dont want to opt out"))):
+        return Intent("opt_out", language)
+    if has("idiot", "idiots", "go to hell", "stop wasting my time", "useless", "pagal",
+           "bekaar", "बेकार", "बेवकूफ", "பயனற்றவர்கள்", "முட்டாள்"):
+        return Intent("close_politely", language)
+    if has("refund", "discount", "free delivery", "free shipping", "छूट", "रिफंड",
+           "मुफ्त डिलीवरी", "தள்ளுபடி", "இலவச டெலிவரி", "பணத்தை திருப்பி"):
+        return Intent("no_promise", language)
+    if has("already paid", "i paid", "ive paid", "i have paid", "paid already", "payment done",
+           "pay kar diya", "payment ho gayi", "भुगतान कर दिया", "पैसे दे दिए",
+           "பணம் செலுத்திவிட்டேன்", "ஏற்கனவே செலுத்தி"):
+        return Intent("payment_claim", language)
+    if has("human", "speak to someone", "talk to an agent", "customer care",
+           "agent se", "इंसान से", "மனிதரிடம்"):
+        return Intent("handoff", language)
+    if has("cricket", "score", "match kaun", "phone batao", "recommend", "weather",
+           "मैच", "मौसम", "மேட்ச்", "வானிலை"):
+        return Intent("redirect", language)
+
+    # A yes/no is a reply to the last question. Only the caller knows what was asked.
+    if words in YES and "?" not in unicodedata.normalize("NFKC", text):
+        return Intent("affirm", language)
+    if words in NO:
+        return Intent("deny", language)
+
+    # "didnt order" is itself a refusal. In "didnt cancel", "didnt" is left over.
+    remaining, matches = REFUSAL_PATTERN.subn(" ", words)
+    refusal = matches > 0
+    if refusal and _has(remaining, *NEGATIONS):
+        return Intent("clarify", language)
+    address = has("address", "pincode", "pin code", "landmark", "house number", "flat number",
+                  "ghar ka number", "pata galat", "पता", "पिनकोड", "पिन कोड", "मकान",
+                  "முகவரி", "பின்கோடு", "அஞ்சல் குறியீடு", "அடையாளம்")
+    if awaiting_pincode and re.search(r"(?<!\d)[0-9]{5,6}(?!\d)", words):
+        address = True
+    prepaid = has("prepaid", "pay online", "online pay", "online payment", "upi link",
+                  "payment link", "ऑनलाइन", "यूपीआई", "ஆன்லைனில்", "ஆன்லைன்", "யுபிஐ")
+
+    days, unknown_date = _days(words)
+    slots = {slot for slot, phrases in SLOTS.items() if has(*phrases)}
+    schedule = bool(days or slots) or has("reschedule", "reattempt", "try again", "deliver again",
+                                        "dobara", "दोबारा", "மீண்டும்")
+    if sum((refusal, address, prepaid, schedule)) != 1:
+        return Intent("clarify", language)
+    if refusal:
+        return Intent("rto", language)
+    if address:
+        return Intent("address_update", language)
+    # A past problem can explain a new request without negating it.
+    request = words
+    for past_problem in ("did not have cash", "nahi tha", "नहीं था", "பணம் இல்லை"):
+        request = request.replace(past_problem, "")
+    if _has(request, *NEGATIONS):
+        return Intent("clarify", language)
+    if prepaid:
+        return Intent("prepaid", language)
+    if unknown_date or len(days) > 1 or len(slots) > 1:
+        return Intent("clarify", language)
+    return Intent("reattempt", language, next(iter(days), None), next(iter(slots), None))
