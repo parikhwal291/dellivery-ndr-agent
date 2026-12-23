@@ -69,7 +69,11 @@ The worker scans all open pages at startup and every 20 minutes. The initial imp
 
 Use one web process. When `POLLING_ENABLED=1`, a separate worker also checks for pending opt-outs on startup using the configured sandbox key. It can write those opt-outs to the TMS. Between jobs it waits in memory. Health requests never check the queue or open a database connection.
 
-Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. At this stage the routes can opt out a contact, book a confirmed reattempt or update a confirmed address in the sandbox. Use fictional sandbox identities. Payment and return requests still need their own flows.
+Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. The routes can opt out a contact, book a reattempt, update an address, switch payment mode or confirm a return in the sandbox. Use fictional sandbox identities.
+
+For payment and return requests the customer must first choose an action, then confirm that specific change. A payment claim goes to desk review. The TMS handles the payment link. A prepaid setting tells us which payment method is selected. It does not establish that money was received.
+
+The simulated TMS tests use the shipment field `payment_mode` with values `cod` and `prepaid`, and the shipment status `RTO` for a confirmed return. The app also recognises `RTO_INITIATED` and `RTO_CONFIRMED`. Verify these fields against the hosted sandbox before judging. If the app cannot verify the result, it keeps the change pending.
 
 For an address correction, the agent keeps known shipment details, asks for missing fields, checks six digits locally and queries the TMS for serviceability. The customer sees the proposed address in the private response. Chat history retains placeholders. The structured draft and saved write contain the actual fields needed for delivery. The agent confirms success only when the shipment address matches all four fields. An address change does not schedule another delivery.
 
@@ -78,3 +82,11 @@ For a reattempt, the agent reads back the date and slot before saving a confirme
 The judge key lives only in server memory. After a restart, repeat the start request with the same key to reconnect and reload pending work. The database block remains active throughout. A missing key cannot be replaced with the demo key.
 
 The local block, one acknowledgement and a pending action commit together. The request waits for up to three attempts with the same action key and checks the shipment after a lost response. A rate limit can extend the wait. Failed batches retry after 1, 2, 4, 8 minutes and so on, up to an hour between batches. No retry sends a chat message. If the connection drops after the acknowledgement is saved, inspect the history. Replaying STOP returns no second acknowledgement.
+
+## 6. Reminders and desk handoff
+
+When either polling or evaluation is enabled, the same web process starts a timer for silent conversations. At startup it reads saved deadlines once. It waits in memory until the next job is due. The timer uses no TMS credentials. The health route remains independent of Neon.
+
+Pilot timing is measured from the opening message. At 30 minutes the worker saves one reminder in the web chat history. At 60 minutes it marks an unanswered case for human review and pauses the bot. A restart after both times skips the late reminder. Render sleep can delay processing until the app wakes. A reply cancels both silence deadlines. STOP cancels contact across shipments for that customer in the same account.
+
+An explicit request for a person goes to the desk. Two consecutive general clarification attempts also trigger handoff. Address details and numeric date answers use their own validation. The handoff state queues a case for review. A desk operator still needs to take ownership. The public chat and desk screens are separate milestones. Neither the timer nor handoff sends a real WhatsApp message.

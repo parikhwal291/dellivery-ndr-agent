@@ -1,12 +1,12 @@
 """Commit STOP before doing network I/O. Background work never produces chat messages."""
 from datetime import datetime, timedelta, timezone
-from threading import Condition
 from time import sleep
 
 import psycopg
 
 from database import connect_database
-from reattempts import AddressUpdates, Reattempts
+from deadlines import DeadlineQueue
+from reattempts import WRITERS
 from tms_client import MAX_ATTEMPTS, TMSClient, TMSError
 
 
@@ -23,7 +23,8 @@ def now():
 
 
 class OptOuts:
-    def __init__(self, db, client, secret, queue):
+    def __init__(self, db, client, secret, queue, outreach=None):
+        self.outreach = outreach
         self.db = db
         self.client = client
         self.account = client.account_ref
@@ -49,13 +50,14 @@ class OptOuts:
             """, (self.account, customer)).fetchone()
             if not first:
                 return None
-            self.db.execute("""
+            cancelled = self.db.execute("""
                 UPDATE ndr.conversations c SET state='closed', operator_id=NULL, draft='{}',
                     reminder_due_at=NULL, handoff_due_at=NULL
                 FROM ndr.shipments s WHERE s.account_ref=%s AND s.customer_ref=%s
                     AND c.account_ref=s.account_ref AND c.awb=s.awb
                     AND c.state NOT IN ('resolved','closed')
-            """, (self.account, customer))
+                RETURNING c.id
+            """, (self.account, customer)).fetchall()
             version = self.db.execute("""
                 UPDATE ndr.conversations SET proposal_version=proposal_version+1
                 WHERE id=%s RETURNING proposal_version
@@ -71,6 +73,9 @@ class OptOuts:
                                          kind,request_body,retry_due_at)
                 VALUES (%s,%s,%s,%s,'opt-out','{}',now()) RETURNING idempotency_key
             """, (cid, self.account, awb, version)).fetchone()[0]
+        if self.outreach:
+            for (case_id,) in cancelled:
+                self.outreach.cancel((self.account, case_id))
         return ack, key, awb
 
     def _event(self, cid, code):
@@ -144,57 +149,20 @@ class OptOuts:
             SELECT a.idempotency_key, a.kind FROM ndr.actions a
             JOIN ndr.shipments s USING (account_ref,awb)
             JOIN ndr.opt_outs o USING (account_ref,customer_ref)
-            WHERE a.account_ref=%s AND a.kind IN ('reattempt','address') AND a.status='pending'
+            WHERE a.account_ref=%s AND a.kind <> 'opt-out' AND a.status='pending'
         """, (self.account,)).fetchall()
         for key, kind in interrupted:
-            writer = AddressUpdates if kind == "address" else Reattempts
-            writer(self.db, self.client).resume(key, verify_only=True)
+            WRITERS[kind](self.db, self.client).resume(key, verify_only=True)
 
 
-class RetryQueue:
+class RetryQueue(DeadlineQueue):
     """Keep the earliest wake-up per account in RAM. Postgres owns the durable work."""
-    def __init__(self, *, google_dns=False):
-        self.google_dns = google_dns
-        self.deadlines = {}
-        self.signal = Condition()
-        self.closed = False
+    def now(self):
+        return now()
 
-    def schedule(self, secret, due):
-        with self.signal:
-            self.deadlines[secret] = min(due, self.deadlines.get(secret, due))
-            self.signal.notify()
-
-    def run_due(self):
-        with self.signal:
-            if not self.deadlines:
-                return False
-            secret = min(self.deadlines, key=self.deadlines.get)
-            if self.deadlines[secret] > now():
-                return False
-            del self.deadlines[secret]
+    def process(self, secret):
         try:
             with connect_database(google_dns=self.google_dns) as db, TMSClient(secret) as client:
                 OptOuts(db, client, secret, self).recover()
         except (SystemExit, psycopg.Error, TMSError, ValueError):
             self.schedule(secret, now() + timedelta(minutes=1))
-        return True
-
-    def run(self):
-        while True:
-            with self.signal:
-                if self.closed:
-                    return
-                due = min(self.deadlines.values(), default=None)
-                if due is None:
-                    self.signal.wait()
-                    continue
-                delay = (due - now()).total_seconds()
-                if delay > 0:
-                    self.signal.wait(timeout=delay)
-                    continue
-            self.run_due()
-
-    def close(self):
-        with self.signal:
-            self.closed = True
-            self.signal.notify()

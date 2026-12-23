@@ -24,13 +24,16 @@ NEGATIONS = (
     "not", "dont", "didnt", "cant", "cannot", "never", "no", "wont", "mat", "nahi", "nahin",
     "मत", "नहीं", "नही", "வேண்டாம்", "முடியாது", "வேண்டியதில்லை", "இல்லை",
 )
+NOT_ORDERED = (
+    "never ordered", "didnt order", "did not order", "not ordered", "order nahi kiya",
+    "order hi nahi kiya", "ऑर्डर नहीं किया", "ஆர்டர் செய்யவில்லை",
+)
 REFUSALS = (
-    "return it", "return the parcel", "send it back", "cancel", "never ordered",
-    "didnt order", "did not order", "not ordered", "dont want it", "dont want the parcel",
+    *NOT_ORDERED, "return it", "return the parcel", "send it back", "cancel",
+    "dont want it", "dont want the parcel",
     "do not want it", "do not want the parcel", "nahi chahiye", "nahin chahiye",
-    "wapas le", "wapas bhej", "order nahi kiya", "order hi nahi kiya",
-    "नहीं चाहिए", "वापस ले", "रद्द", "ऑर्डर नहीं किया",
-    "திருப்பி அனுப்புங்கள்", "ரத்து", "ஆர்டர் செய்யவில்லை", "பார்சல் வேண்டாம்", "இனி வேண்டாம்",
+    "wapas le", "wapas bhej", "नहीं चाहिए", "वापस ले", "रद्द",
+    "திருப்பி அனுப்புங்கள்", "ரத்து", "பார்சல் வேண்டாம்", "இனி வேண்டாம்",
 )
 # Match whole phrases separated by whitespace, including words with Indian vowel marks.
 REFUSAL_PATTERN = re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, REFUSALS)) + r")(?!\S)")
@@ -59,6 +62,13 @@ def _clean(text: str) -> str:
 def _has(text: str, *phrases: str) -> bool:
     padded = f" {text} "
     return any(f" {phrase} " in padded for phrase in phrases)
+
+
+def return_reason(text: str) -> str:
+    """Only a fixed reason, never the customer's raw message, goes to the courier."""
+    if _has(_clean(text), *NOT_ORDERED):
+        return "Customer did not order"
+    return "Customer declined delivery"
 
 
 def _language(text: str) -> str | None:
@@ -126,12 +136,12 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
     if has("refund", "discount", "free delivery", "free shipping", "छूट", "रिफंड",
            "मुफ्त डिलीवरी", "தள்ளுபடி", "இலவச டெலிவரி", "பணத்தை திருப்பி"):
         return Intent("no_promise", language)
-    if has("already paid", "i paid", "ive paid", "i have paid", "paid already", "payment done",
+    if has("already paid", "already prepaid", "i paid", "ive paid", "i have paid", "paid already", "payment done",
            "pay kar diya", "payment ho gayi", "भुगतान कर दिया", "पैसे दे दिए",
            "பணம் செலுத்திவிட்டேன்", "ஏற்கனவே செலுத்தி"):
         return Intent("payment_claim", language)
     if has("human", "speak to someone", "talk to an agent", "customer care",
-           "agent se", "इंसान से", "மனிதரிடம்"):
+           "agent se", "insaan se", "इंसान से", "एजेंट से", "மனிதரிடம்", "ஊழியரிடம்"):
         return Intent("handoff", language)
     if has("cricket", "score", "match kaun", "phone batao", "recommend", "weather",
            "मैच", "मौसम", "மேட்ச்", "வானிலை"):
@@ -142,6 +152,11 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
         return Intent("affirm", language)
     if words in NO:
         return Intent("deny", language)
+    # A customer who still wants the parcel needs a date and slot before any booking.
+    if words in {"i still want it", "i want the parcel", "i want it", "yes i want it", "deliver it",
+                 "haan chahiye", "mujhe chahiye", "हाँ चाहिए", "मुझे चाहिए",
+                 "ஆம் வேண்டும்", "பார்சல் வேண்டும்"}:
+        return Intent("reattempt", language)
 
     # "didnt order" is itself a refusal. In "didnt cancel", "didnt" is left over.
     remaining, matches = REFUSAL_PATTERN.subn(" ", words)

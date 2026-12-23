@@ -50,6 +50,7 @@ class Conversations:
     def __init__(self, db: psycopg.Connection, account_ref: str):
         self.db = db
         self.account = account_ref
+        self.reply_recorded = False
 
     def get(self, conversation_id: UUID, *, lock: bool = False) -> Conversation:
         query = """
@@ -134,6 +135,7 @@ class Conversations:
                 WHERE id = %s
             """, (language, case.id))
             self._event(case.id, "customer_replied")
+            self.reply_recorded = True
             return message_id
 
     def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime,
@@ -146,14 +148,15 @@ class Conversations:
             if step is None:
                 # Switching to another flow must disarm the old confirmation. STOP
                 # has its own transaction that clears all drafts for the customer.
-                if (case.agent_can_reply and case.draft.get("kind") in ("reattempt", "address")
+                if (case.agent_can_reply and case.draft.get("kind") in ("reattempt", "address", "payment-mode", "rto")
                         and interpret_reply(text).kind != "opt_out"):
                     self.db.execute("""
                         UPDATE ndr.conversations SET state='waiting', draft='{}',
                             proposal_version=proposal_version+1 WHERE id=%s
                     """, (case.id,))
-                    self._event(case.id, "address_proposal_withdrawn" if case.draft["kind"] == "address"
-                                else "slot_proposal_withdrawn")
+                    previous = case.draft["kind"]
+                    self._event(case.id, "slot_proposal_withdrawn" if previous == "reattempt"
+                                else previous + "_proposal_withdrawn")
                 return None
             awb = self.db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (case.id,)).fetchone()[0]
             safe = protect(text, awb=awb, address_context=case.reason_code == "ADDRESS_ISSUE")
@@ -206,11 +209,12 @@ class Conversations:
                     return False
                 kind = "chat"
             else:
-                if not case.agent_can_reply or case.reminder_due_at is None:
+                if not case.agent_can_reply or case.state != "waiting" or case.reminder_due_at is None:
                     return False
                 due = self.db.execute("""
                     UPDATE ndr.conversations SET reminder_due_at = NULL
-                    WHERE id = %s AND reminder_due_at <= now() RETURNING id
+                    WHERE id = %s AND reminder_due_at <= now()
+                      AND (handoff_due_at IS NULL OR handoff_due_at > now()) RETURNING id
                 """, (case.id,)).fetchone()
                 if not due:
                     return False

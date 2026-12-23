@@ -248,3 +248,28 @@ class AddressUpdates(ConfirmedWrite):
         if all(str(address.get(k, "")).strip() == value for k, value in body.items()):
             return "succeeded"
         return None
+
+
+class PaymentChanges(ConfirmedWrite):
+    kind = "payment-mode"
+
+    def _check_shipment(self, shipment, body):
+        # Payment mode is separate from whether any money has been received.
+        mode = str(shipment.get("payment_mode", "")).casefold()
+        if mode == "prepaid":
+            return "succeeded"
+        if mode != "cod":
+            return "unverified"
+        return None
+
+
+class Returns(ConfirmedWrite):
+    kind = "rto"
+
+    def _check_shipment(self, shipment, body):
+        if shipment.get("status") in ("RTO", "RTO_INITIATED", "RTO_CONFIRMED"):
+            return "succeeded"
+        return None
+
+
+WRITERS = {writer.kind: writer for writer in (Reattempts, AddressUpdates, PaymentChanges, Returns)}

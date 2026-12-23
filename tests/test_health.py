@@ -9,7 +9,7 @@ from main import app
 
 
 class HealthTest(unittest.TestCase):
-    @patch.dict(os.environ, POLLING_ENABLED="0")
+    @patch.dict(os.environ, POLLING_ENABLED="0", EVAL_ENABLED="0")
     @patch("main.poll_forever")
     def test_health_returns_ok(self, poll):
         with TestClient(app) as client:
@@ -29,6 +29,7 @@ class HealthTest(unittest.TestCase):
 
         with patch("main.poll_forever", side_effect=fake_worker) as poll, \
                 patch("main.configured_api_key", return_value="fake"), \
+                patch("main.OutreachQueue.run"), \
                 patch("main.RetryQueue.run"):
             with TestClient(app) as client:
                 self.assertTrue(started.wait(2))

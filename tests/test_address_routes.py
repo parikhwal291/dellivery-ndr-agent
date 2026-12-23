@@ -61,7 +61,8 @@ class AddressRouteTests(RouteCase):
         self.open_chat()
         self.assertIn("123456", self.say("123456"))
         self.say("return it")
-        self.say("yes")
+        self.assertEqual(self.chat.get(self.cid).draft["kind"], "rto")
+        self.say("no")
         self.assertEqual(self.attempts, [])
         self.assertNotEqual(self.chat.get(self.cid).state, "confirming")
 

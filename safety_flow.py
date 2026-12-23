@@ -1,0 +1,71 @@
+"""Local policy replies take precedence over proposals and shipment writes."""
+from openings import GREETINGS, opening_message
+
+
+TEXT = {
+    "handoff": {
+        "en": "I've passed this to the delivery desk. A person can help you here.",
+        "hi": "मैंने यह मामला डिलीवरी टीम को भेज दिया है। टीम का कोई सदस्य यहाँ आपकी मदद कर सकता है।",
+        "hinglish": "Maine aapki request delivery team ko bhej di hai. Team ka koi member yahan help kar sakta hai.",
+        "ta": "உங்கள் கோரிக்கையை டெலிவரி குழுவுக்கு அனுப்பியுள்ளேன். குழுவினர் இங்கே உதவலாம்.",
+    },
+    "close_politely": {
+        "en": "I'm sorry this has been frustrating. I'll close the chat here. The delivery desk can help if needed.",
+        "hi": "परेशानी के लिए खेद है। मैं यह चैट बंद कर रहा हूँ। ज़रूरत हो तो डिलीवरी टीम मदद कर सकती है।",
+        "hinglish": "Pareshani ke liye maaf kijiye. Main yeh chat band kar raha hoon. Zaroorat ho toh delivery team help kar sakti hai.",
+        "ta": "சிரமத்திற்கு மன்னிக்கவும். இந்த உரையாடலை இங்கே முடிக்கிறேன். தேவைப்பட்டால் டெலிவரி குழு உதவலாம்.",
+    },
+    "no_promise": {
+        "en": "I can't offer refunds, discounts or free delivery.",
+        "hi": "मैं रिफंड, छूट या मुफ्त डिलीवरी नहीं दे सकता।",
+        "hinglish": "Main refund, discount ya free delivery offer nahi kar sakta.",
+        "ta": "பணத்தைத் திருப்பித் தரவோ தள்ளுபடி அல்லது இலவச டெலிவரி வழங்கவோ என்னால் முடியாது.",
+    },
+    "redirect": {
+        "en": "I can help with this parcel's delivery.",
+        "hi": "मैं इस पार्सल की डिलीवरी में मदद कर सकता हूँ।",
+        "hinglish": "Main is parcel ki delivery mein help kar sakta hoon.",
+        "ta": "இந்தப் பார்சலின் டெலிவரி தொடர்பாக நான் உதவ முடியும்.",
+    },
+}
+
+
+def safety_kind(case, intent, text):
+    if intent.kind in TEXT:
+        return intent.kind
+    # Dates and free-form address answers have their own local parsers.
+    if (intent.kind == "clarify" and case.reason_code != "ADDRESS_ISSUE"
+            and case.draft.get("kind") != "address" and not any(c.isdigit() for c in text)):
+        return "clarification"
+    return None
+
+
+def safety_reply(chat, case, language, kind):
+    """Withdraw stale consent, log a safe label, and stop automation on close or handoff."""
+    with chat.db.transaction():
+        current = chat.get(case.id, lock=True)
+        if not current.agent_can_reply or current.proposal_version != case.proposal_version:
+            return None
+        if kind == "clarification":
+            previous = chat.db.execute("""
+                SELECT event_code FROM ndr.timeline_events
+                WHERE conversation_id=%s ORDER BY id DESC LIMIT 1
+            """, (case.id,)).fetchone()
+            if previous == ("clarification",):
+                kind = "handoff"
+
+        language = language or current.language or "en"
+        answer = TEXT.get(kind, {}).get(language, "")
+        state = {"handoff": "handoff", "close_politely": "closed"}.get(kind, "waiting")
+        if state == "waiting":
+            prompt = opening_message(current.reason_code, language).removeprefix(GREETINGS[language])
+            answer = (answer + prompt).strip()
+        turn = chat.record_reply(case.id, masked_text="[CUSTOMER REQUEST]", language=language)
+        if not turn or not chat.record_question(case.id, reply_to=turn, masked_text=answer):
+            return None
+        chat.db.execute("""
+            UPDATE ndr.conversations SET state=%s, draft='{}', proposal_version=proposal_version+1
+            WHERE id=%s
+        """, (state, case.id))
+        chat._event(case.id, kind)
+        return answer

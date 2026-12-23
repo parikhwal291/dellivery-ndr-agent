@@ -1,5 +1,6 @@
-"""Flagged judge endpoints for address updates, scheduling and STOP."""
+"""Flagged judge endpoints for confirmed delivery changes and STOP."""
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -13,8 +14,10 @@ from conversations import Conversations
 from database import connect_database
 from intents import interpret_reply
 from opt_out import OptOuts
+from payment_returns import choice_step, save_choice
 from poll_ndrs import Report, save_reports
 from privacy import protect
+from safety_flow import safety_kind, safety_reply
 from tms_client import TMSClient, TMSError
 
 
@@ -42,6 +45,15 @@ def messages(text=None):
 
 def database(state):
     return connect_database(google_dns=state.retries.google_dns)
+
+
+@contextmanager
+def incoming(db, account, cid, outreach):
+    chat = Conversations(db, account)
+    yield chat
+    # Cancel the in-memory wake-up only after the turn transaction commits.
+    if chat.reply_recorded:
+        outreach.cancel((account, cid))
 
 
 @router.post("")
@@ -77,8 +89,11 @@ def start(body: Start, request: Request):
                                               initial_draft=initial_address(row))
                 else:
                     cid, opening = saved[0], None
+                case = chat.get(cid)
+                if case.agent_can_reply and case.reminder_due_at:
+                    state.outreach.schedule((account, cid), case.reminder_due_at)
                 if not opening:
-                    opening = booking_result(chat, client, chat.get(cid), reconnect=True)
+                    opening = booking_result(chat, client, case, reconnect=True)
                 state.sessions[cid] = secret
                 return {"conversation_id": str(cid), **messages(opening)}
     except (SystemExit, psycopg.Error, TMSError, KeyError, TypeError, ValueError, LookupError):
@@ -93,17 +108,28 @@ def reply(id: UUID, body: Reply, request: Request):
     if not secret:
         raise HTTPException(404, "Restart the conversation with its key.")
     try:
-        with TMSClient(secret) as client, database(state) as db:
-            chat = Conversations(db, client.account_ref)
+        with (TMSClient(secret) as client, database(state) as db,
+              incoming(db, client.account_ref, id, state.outreach) as chat):
             case = chat.get(id)
             if case.blocked:
                 return messages()
             intent = interpret_reply(body.text)
             if intent.kind == "opt_out":
-                ack = OptOuts(db, client, secret, state.retries).stop(id, intent.language)
+                ack = OptOuts(db, client, secret, state.retries, state.outreach).stop(id, intent.language)
                 return messages(ack)
 
             if case.agent_can_reply:
+                kind = safety_kind(case, intent, body.text)
+                if kind:
+                    return messages(safety_reply(chat, case, intent.language, kind))
+                choice = choice_step(case, body.text, intent)
+                if choice is not None:
+                    if not save_choice(chat, case, choice):
+                        return messages()
+                    if choice.question:
+                        return messages(choice.question)
+                    return messages(booking_result(chat, client, case, confirmed_version=case.proposal_version))
+
                 address = address_step(case, body.text, client.serviceable)
                 if address is not None:
                     if not save_address_turn(chat, case, address):

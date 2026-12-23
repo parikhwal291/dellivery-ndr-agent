@@ -1,7 +1,8 @@
 """Send confirmed shipment changes and report only verified outcomes."""
 from datetime import date
 
-from reattempts import AddressUpdates, BookingConflict, Reattempts
+from payment_returns import REJECTED as CHOICE_REJECTED, SUCCESS as CHOICE_SUCCESS
+from reattempts import BookingConflict, WRITERS
 from scheduling import SLOT_LABELS
 
 ADDRESS_UPDATED = {
@@ -39,7 +40,9 @@ REJECTED = {
 def booking_result(chat, client, case, *, confirmed_version=None, reconnect=False):
     """A new booking requires a specific version. Pending cases reuse the existing write key."""
     kind = case.draft.get("kind")
-    booking = AddressUpdates(chat.db, client) if kind == "address" else Reattempts(chat.db, client)
+    if kind not in WRITERS:
+        return None
+    booking = WRITERS[kind](chat.db, client)
     version = case.proposal_version if confirmed_version is None else confirmed_version
     if confirmed_version is None:
         if case.state != "pending" or case.blocked or case.operator_id:
@@ -69,14 +72,17 @@ def booking_result(chat, client, case, *, confirmed_version=None, reconnect=Fals
             WHERE account_ref=%s AND conversation_id=%s AND proposal_version=%s AND kind=%s
         """, (chat.account, case.id, version, booking.kind)).fetchone()
         language = current.language or "en"
-        if current.state == "resolved" and status == "succeeded" and kind == "address":
-            text = ADDRESS_UPDATED[language]
-        elif current.state == "resolved" and status == "succeeded":
-            slots = dict(zip(("morning", "afternoon", "evening"), SLOT_LABELS[language]))
-            text = SCHEDULED[language].format(day=date.fromisoformat(body["date"]).strftime("%d/%m/%Y"),
-                                              slot=slots[body["slot"]])
+        if current.state == "resolved" and status == "succeeded":
+            if kind == "reattempt":
+                slots = dict(zip(("morning", "afternoon", "evening"), SLOT_LABELS[language]))
+                text = SCHEDULED[language].format(day=date.fromisoformat(body["date"]).strftime("%d/%m/%Y"),
+                                                  slot=slots[body["slot"]])
+            elif kind == "address":
+                text = ADDRESS_UPDATED[language]
+            else:
+                text = CHOICE_SUCCESS[kind][language]
         elif current.state == "waiting" and status == "rejected":
-            text = ADDRESS_REJECTED[language] if kind == "address" else REJECTED[language]
+            text = {"address": ADDRESS_REJECTED, "reattempt": REJECTED}.get(kind, CHOICE_REJECTED)[language]
         elif current.state == "pending" and status in ("pending", "unverified"):
             text = CHECKING[language]
         else:
@@ -90,5 +96,5 @@ def booking_result(chat, client, case, *, confirmed_version=None, reconnect=Fals
         chat.db.execute("""
             INSERT INTO ndr.messages (conversation_id, sender, masked_text) VALUES (%s, 'agent', %s)
         """, (case.id, text))
-        chat._event(case.id, "address_status_sent" if kind == "address" else "booking_status_sent")
+        chat._event(case.id, "booking_status_sent" if kind == "reattempt" else kind + "_status_sent")
         return text

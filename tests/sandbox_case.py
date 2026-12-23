@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
+import psycopg
 from fastapi.testclient import TestClient
 
 from main import app
@@ -25,6 +26,8 @@ class SandboxCase(unittest.TestCase):
     report_closed = False
 
     def setUp(self):
+        # Never load unrelated customer deadlines from Neon during a fictional test.
+        self.enterContext(patch("main.OutreachQueue.run"))
         self.dns = os.getenv("NEON_GOOGLE_DNS") == "1"
         self.db = self.enterContext(connect_database(google_dns=self.dns))
         self.secret = uuid4().hex
@@ -44,12 +47,20 @@ class SandboxCase(unittest.TestCase):
         self.enterContext(patch("reattempts.sleep"))
 
     def cleanup(self):
-        with self.db.transaction():
+        try:
+            self._remove_records(self.db)
+        except psycopg.OperationalError:
+            # A dropped connection must not leave a fictional case on the desk.
+            with connect_database(google_dns=self.dns) as fresh:
+                self._remove_records(fresh)
+
+    def _remove_records(self, db):
+        with db.transaction():
             for table in ("messages", "timeline_events", "actions"):
-                self.db.execute(f"""DELETE FROM ndr.{table} WHERE conversation_id IN
+                db.execute(f"""DELETE FROM ndr.{table} WHERE conversation_id IN
                     (SELECT id FROM ndr.conversations WHERE account_ref = %s)""", (self.account,))
             for table in ("conversations", "shipments", "opt_outs"):
-                self.db.execute(f"DELETE FROM ndr.{table} WHERE account_ref = %s", (self.account,))
+                db.execute(f"DELETE FROM ndr.{table} WHERE account_ref = %s", (self.account,))
 
     def start(self, label="one", customer="fake", language="en"):
         row = Report(label, label, "Demo", customer, "CUSTOMER_NOT_REACHABLE",

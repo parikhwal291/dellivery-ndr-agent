@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from eval_routes import router
 from opt_out import RetryQueue
+from outreach import OutreachQueue
 from poll_ndrs import configured_api_key, poll_forever
 
 
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI):
     app.state.accounts = set()
     google_dns = os.getenv("NEON_GOOGLE_DNS") == "1"
     queue = app.state.retries = RetryQueue(google_dns=google_dns)
+    outreach = app.state.outreach = OutreachQueue(google_dns=google_dns)
     stop = Event()
     workers = []
     if os.getenv("POLLING_ENABLED") == "1":
@@ -28,6 +30,8 @@ async def lifespan(app: FastAPI):
         except SystemExit:
             pass
     if workers or os.getenv("EVAL_ENABLED") == "1":
+        outreach.schedule(None, outreach.now())
+        workers.append(Thread(target=outreach.run, name="chat-deadlines", daemon=True))
         workers.append(Thread(target=queue.run, name="stop-retries", daemon=True))
     for worker in workers:
         worker.start()
@@ -35,6 +39,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         stop.set()
+        outreach.close()
         queue.close()
         for worker in workers:
             worker.join(timeout=2)
