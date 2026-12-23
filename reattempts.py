@@ -105,11 +105,13 @@ class Reattempts:
         if not self.db.autocommit or self.db.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             raise RuntimeError("Booking requires its own connection outside any transaction.")
 
-    def _begin_attempt(self, key, conversation_id, count):
+    def _begin_attempt(self, key, conversation_id, count, *, replay=False):
         with self.db.transaction():
             _, state, _, _, operator, blocked = self._case(conversation_id)
             if blocked or operator or state != "pending":
                 raise BookingConflict("Automatic booking paused for this case.")
+            if replay:
+                return
             claimed = self.db.execute("""
                 UPDATE ndr.actions SET attempt_count = attempt_count + 1
                 WHERE idempotency_key = %s AND attempt_count = %s
@@ -143,7 +145,7 @@ class Reattempts:
             _event(self.db, conversation_id, f"reattempt_{status}")
         return status
 
-    def resume(self, key: UUID) -> str:
+    def resume(self, key: UUID, *, verify_only=False) -> str:
         """Recover a durable action using the same credentials, body and key."""
         self._require_idle_connection()
         with _locks[hash(key) % len(_locks)]:
@@ -159,7 +161,7 @@ class Reattempts:
                 return status
             # An unresolved result is for verification only. A repeated "yes"
             # must never turn a previously acknowledged request into a new POST.
-            verify_only = status == "unverified" and count > 0
+            verify_only = verify_only or (status == "unverified" and count > 0)
             outcome = self._book(key, conversation_id, awb, body, count, verify_only)
             if outcome == status:
                 return outcome
@@ -189,10 +191,22 @@ class Reattempts:
                     or shipment.get("opted_out") is not False):
                 return "unverified"
 
-            self._begin_attempt(key, conversation_id, count)
-            count += 1
+            # Recheck consent after each rate-limit wait, including HTTP 429 retries.
+            started = False
+
+            def before_send():
+                nonlocal started, count
+                self._begin_attempt(key, conversation_id, count, replay=started)
+                if not started:
+                    count += 1
+                    started = True
+
             try:
-                self.client.write_action(awb, "reattempt", body, idempotency_key=str(key))
+                self.client.write_action(awb, "reattempt", body, idempotency_key=str(key),
+                                         before_send=before_send)
+            except BookingConflict:
+                verify_only = True
+                continue
             except WriteUnverified:
                 if count < MAX_ATTEMPTS:
                     sleep(2 ** (count - 1))

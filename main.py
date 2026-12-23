@@ -1,36 +1,60 @@
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import os
 from threading import Event, Thread
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
-from poll_ndrs import poll_forever
+from eval_routes import router
+from opt_out import RetryQueue
+from poll_ndrs import configured_api_key, poll_forever
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if os.getenv("POLLING_ENABLED") != "1":
-        yield
-        return
-
-    # Use a single web process. The synchronous TMS client may wait for its budget.
+    app.state.sessions = {}
+    app.state.accounts = set()
+    google_dns = os.getenv("NEON_GOOGLE_DNS") == "1"
+    queue = app.state.retries = RetryQueue(google_dns=google_dns)
     stop = Event()
-    worker = Thread(
-        target=poll_forever,
-        args=(stop,),
-        kwargs={"google_dns": os.getenv("NEON_GOOGLE_DNS") == "1"},
-        name="ndr-poller",
-        daemon=True,
-    )
-    worker.start()
+    workers = []
+    if os.getenv("POLLING_ENABLED") == "1":
+        workers.append(Thread(target=poll_forever, args=(stop,), kwargs={"google_dns": google_dns},
+                              name="ndr-poller", daemon=True))
+        try:
+            queue.schedule(configured_api_key(), datetime.now(timezone.utc))
+        except SystemExit:
+            pass
+    if workers or os.getenv("EVAL_ENABLED") == "1":
+        workers.append(Thread(target=queue.run, name="stop-retries", daemon=True))
+    for worker in workers:
+        worker.start()
     try:
         yield
     finally:
         stop.set()
-        worker.join(timeout=2)
+        queue.close()
+        for worker in workers:
+            worker.join(timeout=2)
+        app.state.sessions.clear()
 
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
+app.include_router(router)
+
+
+@app.middleware("http")
+async def eval_gate(request, call_next):
+    if request.url.path.startswith("/api/eval/") and os.getenv("EVAL_ENABLED") != "1":
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    return await call_next(request)
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_error(request, exc):
+    return JSONResponse({"detail": "Invalid request."}, status_code=422)
 
 
 @app.get("/health")

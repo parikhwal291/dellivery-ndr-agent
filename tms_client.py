@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import json
+import logging
 import random
 import re
 from threading import Lock
@@ -13,6 +14,9 @@ from typing import Iterator
 
 import httpx
 
+# Default httpx info logs include the full URL (tracking number or pincode).
+for _logger in ("httpx", "httpcore", "uvicorn.access"):
+    logging.getLogger(_logger).setLevel(logging.WARNING)
 
 BASE_URL = "https://d2fx6o52qv8n2b.cloudfront.net/v1/"
 MAX_ATTEMPTS = 3
@@ -152,7 +156,7 @@ class TMSClient:
         self._http.close()
 
     def _request(self, path: str, *, params=None, background=False, body=None,
-                 key=None, delivery_date: date | None = None) -> dict:
+                 key=None, delivery_date: date | None = None, before_send=None) -> dict:
         writing = body is not None
         headers = {}
         if writing:
@@ -165,6 +169,8 @@ class TMSClient:
             if delivery_date is not None:
                 # A rate-limit wait can cross midnight in India.
                 check_delivery_window(delivery_date)
+            if before_send:
+                before_send()
             try:
                 response = self._http.request(
                     "POST" if writing else "GET", path, params=params, headers=headers, content=body
@@ -253,9 +259,11 @@ class TMSClient:
             raise TMSError("Invalid serviceability response.")
         return result["valid"] and result["serviceable"]
 
-    def write_action(self, awb: str, kind: str, payload: dict, *, idempotency_key: str) -> dict:
+    def write_action(self, awb: str, kind: str, payload: dict, *, idempotency_key: str,
+                     before_send=None) -> dict:
         """Submit a previously validated, saved action. Replays must use the same saved row."""
         delivery_date = validate_action(kind, payload)
         body = json.dumps(payload, sort_keys=True, allow_nan=False).encode()
         path = f"{_shipment_path(awb)}/{kind}"
-        return self._request(path, body=body, key=idempotency_key, delivery_date=delivery_date)
+        return self._request(path, body=body, key=idempotency_key, delivery_date=delivery_date,
+                             before_send=before_send)

@@ -64,3 +64,13 @@ Run it again with the same reports. Expect `New or changed: 0`. Each command sta
 To run automatic imports on Render, set `TMS_API_KEY` and `DATABASE_URL` privately in the service's environment settings. Set `POLLING_ENABLED` to `1` and run one web process. Use the default DNS settings on Render. Keep the local script stopped while the hosted worker is active so both processes do not compete for the same TMS allowance.
 
 The worker scans all open pages at startup and every 20 minutes. The initial import can take several minutes. Look for `NDR scan complete` and the scanned and changed counts in service logs. Failed scans retry after a minute. Set `POLLING_ENABLED` to `0` and restart to pause imports. The worker only reads the TMS and saves cases in Neon. Customer outreach and shipment changes are separate steps.
+
+## 5. STOP and the evaluation routes
+
+Use one web process. When `POLLING_ENABLED=1`, a separate worker also checks for pending opt-outs on startup using the configured sandbox key. It can write those opt-outs to the TMS. Between jobs it waits in memory. Health requests never check the queue or open a database connection.
+
+Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. At this stage only STOP completes a customer action. Other messages get a clarification when the agent may reply. Use fictional sandbox identities. A real request through the enabled routes can opt a sandbox customer out.
+
+The judge key lives only in server memory. After a restart, repeat the start request with the same key to reconnect and reload pending work. The database block remains active throughout. A missing key cannot be replaced with the demo key.
+
+The local block, one acknowledgement and a pending action commit together. The request waits for up to three attempts with the same action key and checks the shipment after a lost response. A rate limit can extend the wait. Failed batches retry after 1, 2, 4, 8 minutes and so on, up to an hour between batches. No retry sends a chat message. If the connection drops after the acknowledgement is saved, inspect the history. Replaying STOP returns no second acknowledgement.

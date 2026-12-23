@@ -151,3 +151,33 @@ class Conversations:
             """, (case.id, masked_text))
             self._event(case.id, "agent_asked")
             return True
+
+    def record_outreach(self, conversation_id: UUID, *, sender: str, masked_text: str) -> bool:
+        """Final check for a desk reply or a due reminder, under the same lock as STOP."""
+        if sender not in ("operator", "agent") or not masked_text.strip():
+            raise ValueError("Invalid outreach.")
+        with self.db.transaction():
+            case = self.get(conversation_id, lock=True)
+            if case.blocked or case.state in ("closed", "resolved"):
+                return False
+            if sender == "operator":
+                if case.operator_id is None:
+                    return False
+                kind = "chat"
+            else:
+                if not case.agent_can_reply or case.reminder_due_at is None:
+                    return False
+                due = self.db.execute("""
+                    UPDATE ndr.conversations SET reminder_due_at = NULL
+                    WHERE id = %s AND reminder_due_at <= now() RETURNING id
+                """, (case.id,)).fetchone()
+                if not due:
+                    return False
+                kind = "reminder"
+            sent = self.db.execute("""
+                INSERT INTO ndr.messages (conversation_id, sender, kind, masked_text)
+                VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id
+            """, (case.id, sender, kind, masked_text)).fetchone()
+            if sent:
+                self._event(case.id, "reminder_sent" if kind == "reminder" else "operator_replied")
+            return bool(sent)

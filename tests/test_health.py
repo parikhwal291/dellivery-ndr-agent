@@ -27,7 +27,9 @@ class HealthTest(unittest.TestCase):
             started.set()
             stop.wait(5)
 
-        with patch("main.poll_forever", side_effect=fake_worker) as poll:
+        with patch("main.poll_forever", side_effect=fake_worker) as poll, \
+                patch("main.configured_api_key", return_value="fake"), \
+                patch("main.RetryQueue.run"):
             with TestClient(app) as client:
                 self.assertTrue(started.wait(2))
                 for _ in range(9):
