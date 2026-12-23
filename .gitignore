@@ -6,6 +6,9 @@
 # Private pilot pack and extracted customer data
 /data/
 
+# Keep updating the AI usage log locally. Never commit it.
+/docs/ai_log.md
+
 # Python environments and generated files
 .venv/
 venv/
