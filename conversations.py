@@ -1,6 +1,6 @@
 """Account-scoped memory for web chat. Callers supply already-masked chat text."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -22,7 +22,7 @@ class Conversation:
     state: str
     operator_id: str | None
     blocked: bool
-    draft: dict
+    draft: dict = field(repr=False)
     proposal_version: int
     contacted_at: datetime | None
     reminder_due_at: datetime | None
@@ -81,7 +81,8 @@ class Conversations:
             INSERT INTO ndr.timeline_events (conversation_id, event_code) VALUES (%s, %s)
         """, (conversation_id, code))
 
-    def start(self, ndr_id: str, *, courier_remark: str | None = None) -> tuple[UUID, str | None]:
+    def start(self, ndr_id: str, *, courier_remark: str | None = None,
+              initial_draft: dict | None = None) -> tuple[UUID, str | None]:
         """Return the saved case ID and only a newly created greeting."""
         with self.db.transaction():
             row = self.db.execute("""
@@ -105,11 +106,11 @@ class Conversations:
             """, (case.id, text))
             self.db.execute("""
                 UPDATE ndr.conversations
-                SET state = 'waiting', contacted_at = now(),
+                SET state = 'waiting', contacted_at = now(), draft = %s,
                     reminder_due_at = now() + interval '30 minutes',
                     handoff_due_at = now() + interval '60 minutes'
                 WHERE id = %s
-            """, (case.id,))
+            """, (Jsonb(initial_draft or {}), case.id))
             self._event(case.id, "opening_created")
             return case.id, text
 
@@ -135,11 +136,13 @@ class Conversations:
             self._event(case.id, "customer_replied")
             return message_id
 
-    def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime) -> ScheduleStep | None:
+    def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime,
+                      expected_version: int | None = None) -> ScheduleStep | None:
         """Save one scheduling turn atomically. The caller handles STOP and other flows."""
         with self.db.transaction():
             case = self.get(conversation_id, lock=True)
-            step = schedule_step(case, text, received_at=received_at)
+            # A correction may have reached the database while this yes waited for the lock.
+            step = schedule_step(case, text, received_at=received_at, expected_version=expected_version)
             if step is None:
                 # Switching to another flow must disarm the old confirmation. STOP
                 # has its own transaction that clears all drafts for the customer.

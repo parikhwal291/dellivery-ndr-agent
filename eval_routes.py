@@ -1,4 +1,5 @@
-"""Flagged judge endpoints. Only the STOP flow can change a shipment at this stage."""
+"""Flagged judge endpoints for address updates, scheduling and STOP."""
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -6,6 +7,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 import psycopg
 
+from address_flow import address_step, initial_address, save_address_turn
+from booking_flow import booking_result
 from conversations import Conversations
 from database import connect_database
 from intents import interpret_reply
@@ -48,28 +51,34 @@ def start(body: Start, request: Request):
     try:
         with TMSClient(secret) as client:
             account = client.account_ref
-            report = next((Report.from_tms(row, secret)
-                           for page in client.ndr_pages(awb=body.awb) for row in page), None)
+            row = next((row for page in client.ndr_pages(awb=body.awb) for row in page), None)
+            report = Report.from_tms(row, secret) if row else None
             with database(state) as db:
                 if report:
                     save_reports(db, account, [report])
                 else:
-                    # An opt-out may have closed the NDR since the last connection.
+                    # The TMS can close the report before the app receives a write result.
                     saved = db.execute("""
                         SELECT c.id FROM ndr.conversations c
                         JOIN ndr.shipments s USING (account_ref,awb)
-                        JOIN ndr.opt_outs o USING (account_ref,customer_ref)
-                        WHERE c.account_ref=%s AND c.awb=%s ORDER BY attempted_at DESC LIMIT 1
+                        LEFT JOIN ndr.opt_outs o USING (account_ref,customer_ref)
+                        WHERE c.account_ref=%s AND c.awb=%s
+                          AND (o.customer_ref IS NOT NULL OR c.state IN ('pending','resolved'))
+                        ORDER BY attempted_at DESC LIMIT 1
                     """, (account, body.awb)).fetchone()
                     if not saved:
                         raise HTTPException(404, "No open report.")
                 if account not in state.accounts:
                     OptOuts(db, client, secret, state.retries).recover()
                     state.accounts.add(account)
+                chat = Conversations(db, account)
                 if report:
-                    cid, opening = Conversations(db, account).start(report.ndr_id)
+                    cid, opening = chat.start(report.ndr_id, courier_remark=row.get("courier_remark"),
+                                              initial_draft=initial_address(row))
                 else:
                     cid, opening = saved[0], None
+                if not opening:
+                    opening = booking_result(chat, client, chat.get(cid), reconnect=True)
                 state.sessions[cid] = secret
                 return {"conversation_id": str(cid), **messages(opening)}
     except (SystemExit, psycopg.Error, TMSError, KeyError, TypeError, ValueError, LookupError):
@@ -78,6 +87,7 @@ def start(body: Start, request: Request):
 
 @router.post("/{id}/messages")
 def reply(id: UUID, body: Reply, request: Request):
+    received_at = datetime.now(timezone.utc)
     state = request.app.state
     secret = state.sessions.get(id)
     if not secret:
@@ -93,12 +103,30 @@ def reply(id: UUID, body: Reply, request: Request):
                 ack = OptOuts(db, client, secret, state.retries).stop(id, intent.language)
                 return messages(ack)
 
+            if case.agent_can_reply:
+                address = address_step(case, body.text, client.serviceable)
+                if address is not None:
+                    if not save_address_turn(chat, case, address):
+                        return messages()
+                    if address.question:
+                        return messages(address.question)
+                    return messages(booking_result(chat, client, case, confirmed_version=case.proposal_version))
+
+                step = chat.schedule_turn(id, body.text, received_at=received_at,
+                                          expected_version=case.proposal_version)
+                if step is not None:
+                    if step.confirmed_version is None:
+                        return messages(step.question)
+                    return messages(booking_result(chat, client, case, confirmed_version=step.confirmed_version))
+
             # No provider calls. Never put raw text in history, logs or the response.
             awb = db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (id,)).fetchone()[0]
             protected = protect(body.text, awb=awb,
                                 address_context=case.reason_code == "ADDRESS_ISSUE"
                                 or intent.kind == "address_update")
             turn = chat.record_reply(id, masked_text=protected.history, language=intent.language)
+            if turn and case.state == "pending":
+                return messages(booking_result(chat, client, case))
             question = HELP.get(intent.language or case.language, HELP["en"])
             if turn and chat.record_question(id, reply_to=turn, masked_text=question):
                 return messages(question)

@@ -69,7 +69,9 @@ The worker scans all open pages at startup and every 20 minutes. The initial imp
 
 Use one web process. When `POLLING_ENABLED=1`, a separate worker also checks for pending opt-outs on startup using the configured sandbox key. It can write those opt-outs to the TMS. Between jobs it waits in memory. Health requests never check the queue or open a database connection.
 
-Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. At this stage only STOP completes a customer action. Other messages get a clarification when the agent may reply. Use fictional sandbox identities. A real request through the enabled routes can opt a sandbox customer out.
+Set `EVAL_ENABLED=1` to expose the two judge routes in the plan. Leave it off for ordinary development. At this stage the routes can opt out a contact or book a confirmed reattempt in the sandbox. Use fictional sandbox identities. Address, payment and return requests still need their own flows.
+
+For a reattempt, the agent reads back the date and slot before saving a confirmed action. It checks the shipment and timeline before reporting success. If verification fails, the customer sees a pending message. Reconnect with the same key and tracking number to check a pending result even when the report has closed. Further customer messages during verification cannot trigger a new booking.
 
 The judge key lives only in server memory. After a restart, repeat the start request with the same key to reconnect and reload pending work. The database block remains active throughout. A missing key cannot be replaced with the demo key.
 

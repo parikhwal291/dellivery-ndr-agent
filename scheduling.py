@@ -72,7 +72,8 @@ def _read_date(value, today):
     return date(use_year, month, day)
 
 
-def schedule_step(case: "Conversation", text: str, *, received_at: datetime) -> ScheduleStep | None:
+def schedule_step(case: "Conversation", text: str, *, received_at: datetime,
+                  expected_version: int | None = None) -> ScheduleStep | None:
     """None leaves the turn to another flow. Only confirmed_version can authorise booking."""
     if not case.agent_can_reply:
         return None
@@ -133,7 +134,8 @@ def schedule_step(case: "Conversation", text: str, *, received_at: datetime) -> 
     elif slot is None:
         question = ASK_SLOT[language].format(day=day.strftime("%d/%m/%Y"))
     else:
-        if intent.kind == "affirm" and case.state == "confirming" and draft == case.draft:
+        if (intent.kind == "affirm" and case.state == "confirming" and draft == case.draft
+                and expected_version in (None, version)):
             return ScheduleStep(language, draft, "confirming", version, None, version)
         labels = dict(zip(("morning", "afternoon", "evening"), SLOT_LABELS[language]))
         question = CONFIRM[language].format(day=day.strftime("%d/%m/%Y"), slot=labels[slot])
