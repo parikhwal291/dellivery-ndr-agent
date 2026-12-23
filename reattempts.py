@@ -1,4 +1,4 @@
-"""Persist a customer's confirmed slot before any attempt to book it."""
+"""Persist confirmed changes before sending and verify them against the shipment."""
 
 from threading import Lock
 from time import sleep
@@ -28,7 +28,9 @@ def _event(db, conversation_id, code):
     """, (conversation_id, code))
 
 
-class Reattempts:
+class ConfirmedWrite:
+    kind: str
+
     def __init__(self, db: psycopg.Connection, client: TMSClient):
         self.db = db
         self.client = client
@@ -46,24 +48,9 @@ class Reattempts:
             raise BookingConflict("Unknown conversation.")
         return row
 
-    def propose(self, conversation_id, date: str, slot: str) -> int:
-        """Return the version to show to the customer. This only saves a draft."""
-        body = {"date": date, "slot": slot, "note": "Customer confirmed delivery slot"}
-        check_delivery_window(validate_action("reattempt", body))
-        draft = {"kind": "reattempt", "body": body}
-        with self.db.transaction():
-            _, state, version, previous, operator, blocked = self._case(conversation_id)
-            if blocked or operator or state not in ("new", "waiting", "confirming"):
-                raise BookingConflict("This case cannot accept a new proposal.")
-            if state == "confirming" and previous == draft:
-                return version
-            self.db.execute("""
-                UPDATE ndr.conversations
-                SET proposal_version = proposal_version + 1, draft = %s, state = 'confirming'
-                WHERE id = %s
-            """, (Jsonb(draft), conversation_id))
-            _event(self.db, conversation_id, "reattempt_proposed")
-            return version + 1
+    def _check_shipment(self, shipment, body):
+        """Return a terminal status, or None if a write may still be needed."""
+        raise NotImplementedError
 
     def confirm(self, conversation_id, version: int) -> str:
         """Call only after explicit confirmation of this exact proposal version."""
@@ -74,22 +61,24 @@ class Reattempts:
                 raise BookingConflict("The customer needs to confirm the latest proposal.")
             existing = self.db.execute("""
                 SELECT idempotency_key FROM ndr.actions
-                WHERE conversation_id = %s AND proposal_version = %s AND kind = 'reattempt'
-            """, (conversation_id, version)).fetchone()
+                WHERE conversation_id = %s AND proposal_version = %s AND kind = %s
+            """, (conversation_id, version, self.kind)).fetchone()
             if existing:
                 key = existing[0]
             else:
                 if (state != "confirming" or blocked or operator
-                        or draft.get("kind") != "reattempt"):
+                        or draft.get("kind") != self.kind):
                     raise BookingConflict("Confirmation does not match an active proposal.")
                 body = draft["body"]
-                check_delivery_window(validate_action("reattempt", body))
+                delivery_date = validate_action(self.kind, body)
+                if delivery_date is not None:
+                    check_delivery_window(delivery_date)
                 saved = self.db.execute("""
                     INSERT INTO ndr.actions
                         (conversation_id, account_ref, awb, proposal_version, kind, request_body)
-                    VALUES (%s, %s, %s, %s, 'reattempt', %s)
+                    VALUES (%s, %s, %s, %s, %s, %s)
                     ON CONFLICT DO NOTHING RETURNING idempotency_key
-                """, (conversation_id, self.account, awb, version, Jsonb(body))).fetchone()
+                """, (conversation_id, self.account, awb, version, self.kind, Jsonb(body))).fetchone()
                 if not saved:
                     raise BookingConflict("Another change needs verification first.")
                 key = saved[0]
@@ -97,7 +86,7 @@ class Reattempts:
                     UPDATE ndr.conversations SET state = 'pending', reminder_due_at = NULL,
                         handoff_due_at = NULL WHERE id = %s
                 """, (conversation_id,))
-                _event(self.db, conversation_id, "reattempt_confirmed")
+                _event(self.db, conversation_id, f"{self.kind}_confirmed")
         # The transaction above must be committed before the first POST.
         return self.resume(key)
 
@@ -119,7 +108,7 @@ class Reattempts:
             """, (key, count))
             if not claimed.rowcount:
                 raise BookingConflict("Another worker has already handled this attempt.")
-            _event(self.db, conversation_id, "reattempt_send_started")
+            _event(self.db, conversation_id, f"{self.kind}_send_started")
 
     def _finish(self, key, conversation_id, status):
         with self.db.transaction():
@@ -142,7 +131,7 @@ class Reattempts:
                     UPDATE ndr.conversations SET state = 'waiting', draft = '{}'
                     WHERE id = %s AND state = 'pending'
                 """, (conversation_id,))
-            _event(self.db, conversation_id, f"reattempt_{status}")
+            _event(self.db, conversation_id, f"{self.kind}_{status}")
         return status
 
     def resume(self, key: UUID, *, verify_only=False) -> str:
@@ -152,8 +141,8 @@ class Reattempts:
             row = self.db.execute("""
                 SELECT conversation_id, awb, request_body, status, attempt_count
                 FROM ndr.actions
-                WHERE account_ref = %s AND idempotency_key = %s AND kind = 'reattempt'
-            """, (self.account, key)).fetchone()
+                WHERE account_ref = %s AND idempotency_key = %s AND kind = %s
+            """, (self.account, key, self.kind)).fetchone()
             if not row:
                 raise BookingConflict("Unknown booking.")
             conversation_id, awb, body, status, count = row
@@ -162,31 +151,21 @@ class Reattempts:
             # An unresolved result is for verification only. A repeated "yes"
             # must never turn a previously acknowledged request into a new POST.
             verify_only = verify_only or (status == "unverified" and count > 0)
-            outcome = self._book(key, conversation_id, awb, body, count, verify_only)
+            outcome = self._send(key, conversation_id, awb, body, count, verify_only)
             if outcome == status:
                 return outcome
             return self._finish(key, conversation_id, outcome)
 
-    def _book(self, key, conversation_id, awb, body, count, verify_only):
+    def _send(self, key, conversation_id, awb, body, count, verify_only):
         # Read first, including after a crash between the POST and the local commit.
         while True:
             try:
                 shipment = self.client.shipment(awb)
             except TMSError:
                 return "unverified"
-            if "next_attempt" not in shipment:
-                return "unverified"
-            booked = shipment["next_attempt"]
-            if booked is not None:
-                scheduled = any(
-                    isinstance(event, dict) and event.get("event") == "REATTEMPT_SCHEDULED"
-                    for event in shipment["timeline"]
-                )
-                if scheduled and isinstance(booked, dict) and all(
-                    booked.get(k) == body[k] for k in ("date", "slot")
-                ):
-                    return "succeeded"
-                return "unverified"
+            result = self._check_shipment(shipment, body)
+            if result:
+                return result
             if (verify_only or count >= MAX_ATTEMPTS or shipment.get("status") != "NDR"
                     or shipment.get("opted_out") is not False):
                 return "unverified"
@@ -202,7 +181,7 @@ class Reattempts:
                     started = True
 
             try:
-                self.client.write_action(awb, "reattempt", body, idempotency_key=str(key),
+                self.client.write_action(awb, self.kind, body, idempotency_key=str(key),
                                          before_send=before_send)
             except BookingConflict:
                 verify_only = True
@@ -218,3 +197,54 @@ class Reattempts:
             # A positive response still needs a shipment read-back. Never send
             # a second POST just because the successful update isn't visible yet.
             verify_only = True
+
+
+class Reattempts(ConfirmedWrite):
+    kind = "reattempt"
+
+    def propose(self, conversation_id, date: str, slot: str) -> int:
+        """Return the version to show to the customer. This only saves a draft."""
+        body = {"date": date, "slot": slot, "note": "Customer confirmed delivery slot"}
+        check_delivery_window(validate_action("reattempt", body))
+        draft = {"kind": "reattempt", "body": body}
+        with self.db.transaction():
+            _, state, version, previous, operator, blocked = self._case(conversation_id)
+            if blocked or operator or state not in ("new", "waiting", "confirming"):
+                raise BookingConflict("This case cannot accept a new proposal.")
+            if state == "confirming" and previous == draft:
+                return version
+            self.db.execute("""
+                UPDATE ndr.conversations
+                SET proposal_version = proposal_version + 1, draft = %s, state = 'confirming'
+                WHERE id = %s
+            """, (Jsonb(draft), conversation_id))
+            _event(self.db, conversation_id, "reattempt_proposed")
+            return version + 1
+
+    def _check_shipment(self, shipment, body):
+        if "next_attempt" not in shipment:
+            return "unverified"
+        booked = shipment["next_attempt"]
+        if booked is not None:
+            scheduled = any(
+                isinstance(event, dict) and event.get("event") == "REATTEMPT_SCHEDULED"
+                for event in shipment["timeline"]
+            )
+            if scheduled and isinstance(booked, dict) and all(
+                booked.get(k) == body[k] for k in ("date", "slot")
+            ):
+                return "succeeded"
+            return "unverified"
+        return None
+
+
+class AddressUpdates(ConfirmedWrite):
+    kind = "address"
+
+    def _check_shipment(self, shipment, body):
+        address = shipment.get("address")
+        if not isinstance(address, dict):
+            return "unverified"
+        if all(str(address.get(k, "")).strip() == value for k, value in body.items()):
+            return "succeeded"
+        return None

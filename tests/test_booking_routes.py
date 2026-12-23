@@ -1,48 +1,20 @@
 """Exercise both judge routes without sending a request to the hosted TMS."""
-from contextlib import nullcontext
 from datetime import datetime, timedelta
 import json
-import os
-from unittest.mock import patch
 
-from fastapi.testclient import TestClient
 import httpx
 
-from main import app
-from tests.sandbox_case import SandboxCase
-from tms_client import IST, TMSClient
+from tests.sandbox_case import RouteCase
+from tms_client import IST
 
 
-class BookingRouteTests(SandboxCase):
-    path = "/api/eval/conversations"
-
+class BookingRouteTests(RouteCase):
     def setUp(self):
         super().setUp()
-        self.enterContext(patch.dict(os.environ, EVAL_ENABLED="1", POLLING_ENABLED="0"))
-        self.enterContext(patch("eval_routes.TMSClient",
-                                side_effect=lambda key: TMSClient(key, transport=self.transport)))
-        # Sequential requests can reuse this test connection. Each write must still commit.
-        self.enterContext(patch("eval_routes.database", side_effect=lambda _: nullcontext(self.db)))
-        self.api = self.enterContext(TestClient(app))
-        self.attempts = []
         self.day = datetime.now(IST).date() + timedelta(days=1)
         if self.day.weekday() == 6:
             self.day += timedelta(days=1)
         self.date_text = self.day.strftime("%d/%m/%Y")
-
-    def open_chat(self):
-        response = self.api.post(self.path, json={"awb": "demo", "tms_api_key": self.secret})
-        self.assertEqual(response.status_code, 200)
-        result = response.json()
-        self.cid = result["conversation_id"]
-        return result["messages"]
-
-    def say(self, text):
-        response = self.api.post(f"{self.path}/{self.cid}/messages", json={"text": text})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.json()), ["messages"])
-        replies = response.json()["messages"]
-        return replies[0]["text"] if replies else None
 
     def on_booking(self, request):
         self.assertEqual(request.url.path, "/v1/shipments/demo/reattempt")

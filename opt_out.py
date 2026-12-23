@@ -6,7 +6,7 @@ from time import sleep
 import psycopg
 
 from database import connect_database
-from reattempts import Reattempts
+from reattempts import AddressUpdates, Reattempts
 from tms_client import MAX_ATTEMPTS, TMSClient, TMSError
 
 
@@ -141,13 +141,14 @@ class OptOuts:
 
         # A crash can interrupt a booking while STOP is committing. Only read it back.
         interrupted = self.db.execute("""
-            SELECT a.idempotency_key FROM ndr.actions a
+            SELECT a.idempotency_key, a.kind FROM ndr.actions a
             JOIN ndr.shipments s USING (account_ref,awb)
             JOIN ndr.opt_outs o USING (account_ref,customer_ref)
-            WHERE a.account_ref=%s AND a.kind='reattempt' AND a.status='pending'
+            WHERE a.account_ref=%s AND a.kind IN ('reattempt','address') AND a.status='pending'
         """, (self.account,)).fetchall()
-        for (key,) in interrupted:
-            Reattempts(self.db, self.client).resume(key, verify_only=True)
+        for key, kind in interrupted:
+            writer = AddressUpdates if kind == "address" else Reattempts
+            writer(self.db, self.client).resume(key, verify_only=True)
 
 
 class RetryQueue:

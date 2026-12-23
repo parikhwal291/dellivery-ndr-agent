@@ -146,13 +146,14 @@ class Conversations:
             if step is None:
                 # Switching to another flow must disarm the old confirmation. STOP
                 # has its own transaction that clears all drafts for the customer.
-                if (case.agent_can_reply and case.draft.get("kind") == "reattempt"
+                if (case.agent_can_reply and case.draft.get("kind") in ("reattempt", "address")
                         and interpret_reply(text).kind != "opt_out"):
                     self.db.execute("""
                         UPDATE ndr.conversations SET state='waiting', draft='{}',
                             proposal_version=proposal_version+1 WHERE id=%s
                     """, (case.id,))
-                    self._event(case.id, "slot_proposal_withdrawn")
+                    self._event(case.id, "address_proposal_withdrawn" if case.draft["kind"] == "address"
+                                else "slot_proposal_withdrawn")
                 return None
             awb = self.db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (case.id,)).fetchone()[0]
             safe = protect(text, awb=awb, address_context=case.reason_code == "ADDRESS_ISSUE")

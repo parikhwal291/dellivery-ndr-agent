@@ -1,4 +1,5 @@
 """Shared test fixture. Only synthetic accounts and a simulated TMS."""
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import os
 import unittest
@@ -6,6 +7,9 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
+from fastapi.testclient import TestClient
+
+from main import app
 
 from conversations import Conversations
 from database import connect_database
@@ -79,3 +83,31 @@ class SandboxCase(unittest.TestCase):
         if self.lose:
             raise httpx.ReadTimeout("lost")
         return httpx.Response(200, json={"ok": True})
+
+
+class RouteCase(SandboxCase):
+    path = "/api/eval/conversations"
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, EVAL_ENABLED="1", POLLING_ENABLED="0"))
+        self.enterContext(patch("eval_routes.TMSClient",
+                                side_effect=lambda key: TMSClient(key, transport=self.transport)))
+        # Sequential requests can reuse this test connection. Each write must still commit.
+        self.enterContext(patch("eval_routes.database", side_effect=lambda _: nullcontext(self.db)))
+        self.api = self.enterContext(TestClient(app))
+        self.attempts = []
+
+    def open_chat(self):
+        response = self.api.post(self.path, json={"awb": "demo", "tms_api_key": self.secret})
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.cid = result["conversation_id"]
+        return result["messages"]
+
+    def say(self, text):
+        response = self.api.post(f"{self.path}/{self.cid}/messages", json={"text": text})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.json()), ["messages"])
+        replies = response.json()["messages"]
+        return replies[0]["text"] if replies else None
