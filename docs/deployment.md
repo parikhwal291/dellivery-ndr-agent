@@ -50,3 +50,17 @@ Open the same URL ending in `/health` in a browser too. A 404 at the bare homepa
 In [UptimeRobot Free](https://uptimerobot.com/pricing/), create one **Keyword** monitor. Use the full HTTPS address ending in `/health`, check every five minutes and alert when the keyword `"status":"ok"` is missing. This checks the reply body and can catch a loading page. Confirm the monitor reports **Up** after a check. Never include a key in this URL.
 
 [Render Free](https://render.com/docs/free) can sleep after 15 minutes without inbound traffic. Waking can take about a minute. An external monitor cannot guarantee availability. One continuously running service uses 744 of the workspace's 750 free hours in January. Check the workspace usage regularly. Health checks must stay independent of Neon, the TMS and Gemini.
+
+## 4. Enable automatic NDR imports after database setup
+
+The app starts with polling off. First install the six tables in the Neon `ndr` schema once. To check the first two pages locally, use this PowerShell command from the project folder. The Google DNS option is for the local Windows lookup issue.
+
+```powershell
+.\.venv\Scripts\python.exe poll_ndrs.py --google-dns --pages 2
+```
+
+Run it again with the same reports. Expect `New or changed: 0`. Each command starts a new process and reads the saved records once. The long-running worker remembers them between scans.
+
+To run automatic imports on Render, set `TMS_API_KEY` and `DATABASE_URL` privately in the service's environment settings. Set `POLLING_ENABLED` to `1` and run one web process. Use the default DNS settings on Render. Keep the local script stopped while the hosted worker is active so both processes do not compete for the same TMS allowance.
+
+The worker scans all open pages at startup and every 20 minutes. The initial import can take several minutes. Look for `NDR scan complete` and the scanned and changed counts in service logs. Failed scans retry after a minute. Set `POLLING_ENABLED` to `0` and restart to pause imports. The worker only reads the TMS and saves cases in Neon. Customer outreach and shipment changes are separate steps.
