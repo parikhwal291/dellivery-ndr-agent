@@ -6,8 +6,12 @@ from uuid import UUID
 
 import psycopg
 from psycopg.rows import class_row
+from psycopg.types.json import Jsonb
 
+from intents import interpret_reply
 from openings import GREETINGS, opening_message
+from privacy import protect
+from scheduling import ScheduleStep, schedule_step
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,39 @@ class Conversations:
             """, (language, case.id))
             self._event(case.id, "customer_replied")
             return message_id
+
+    def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime) -> ScheduleStep | None:
+        """Save one scheduling turn atomically. The caller handles STOP and other flows."""
+        with self.db.transaction():
+            case = self.get(conversation_id, lock=True)
+            step = schedule_step(case, text, received_at=received_at)
+            if step is None:
+                # Switching to another flow must disarm the old confirmation. STOP
+                # has its own transaction that clears all drafts for the customer.
+                if (case.agent_can_reply and case.draft.get("kind") == "reattempt"
+                        and interpret_reply(text).kind != "opt_out"):
+                    self.db.execute("""
+                        UPDATE ndr.conversations SET state='waiting', draft='{}',
+                            proposal_version=proposal_version+1 WHERE id=%s
+                    """, (case.id,))
+                    self._event(case.id, "slot_proposal_withdrawn")
+                return None
+            awb = self.db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (case.id,)).fetchone()[0]
+            safe = protect(text, awb=awb, address_context=case.reason_code == "ADDRESS_ISSUE")
+            turn = self.record_reply(case.id, masked_text=safe.history, language=step.language)
+            if turn is None:
+                return None
+            self.db.execute("""
+                UPDATE ndr.conversations SET draft=%s, state=%s, proposal_version=%s
+                WHERE id=%s AND account_ref=%s
+            """, (Jsonb(step.draft), step.state, step.version, case.id, self.account))
+            if step.question:
+                if not self.record_question(case.id, reply_to=turn, masked_text=step.question):
+                    raise RuntimeError("Scheduling question could not be saved.")
+                self._event(case.id, "reattempt_proposed" if step.state == "confirming" else "slot_details_requested")
+            else:
+                self._event(case.id, "slot_confirmation_received")
+            return step
 
     def record_question(self, conversation_id: UUID, *, reply_to: int, masked_text: str) -> bool:
         """Discard stale agent output if the customer or desk has moved the chat forward."""

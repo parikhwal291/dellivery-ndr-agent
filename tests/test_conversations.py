@@ -63,6 +63,35 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(case.draft["body"]["slot"], "evening")
         self.assertEqual([m.sender for m in self.chat.history(cid)], ["agent", "customer", "agent", "customer"])
 
+    def test_schedule_reopens_with_corrected_version_without_booking(self):
+        when = datetime(2026, 12, 25, 11, tzinfo=IST)
+        cid, _ = self.chat.start("one")
+        self.chat.schedule_turn(cid, "kal", received_at=when)
+        reopened = Conversations(self.db, self.account)
+        first = reopened.schedule_turn(cid, "subah", received_at=when)
+        corrected = reopened.schedule_turn(cid, "shaam", received_at=when)
+        self.assertGreater(corrected.version, first.version)
+        self.assertIn("26/12/2026", corrected.question)
+        self.assertEqual(self.chat.get(cid).draft["body"]["slot"], "evening")
+        accepted = self.chat.schedule_turn(cid, "Haan", received_at=when)
+        self.assertEqual(accepted.confirmed_version, corrected.version)
+        self.assertIsNone(accepted.question)
+        self.assertIsNone(self.chat.get(cid).reminder_due_at)
+        self.assertEqual(self.chat.history(cid)[-2].masked_text, corrected.question)
+        self.assertFalse(self.db.execute(
+            "SELECT 1 FROM ndr.actions WHERE conversation_id=%s", (cid,)
+        ).fetchone())
+
+    def test_changing_to_a_return_disarms_the_slot(self):
+        when = datetime(2026, 12, 25, 11, tzinfo=IST)
+        cid, _ = self.chat.start("one")
+        proposed = self.chat.schedule_turn(cid, "tomorrow morning", received_at=when)
+        self.assertIsNone(self.chat.schedule_turn(cid, "Return it", received_at=when))
+        case = self.chat.get(cid)
+        self.assertEqual(case.draft, {})
+        self.assertGreater(case.proposal_version, proposed.version)
+        self.assertIsNone(self.chat.schedule_turn(cid, "Yes", received_at=when).confirmed_version)
+
     def test_ignore_stale_and_duplicate_agent_questions(self):
         cid, _ = self.chat.start("one")
         old = self.chat.record_reply(cid, masked_text="Tomorrow")

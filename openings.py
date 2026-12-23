@@ -68,6 +68,12 @@ ADDRESS_QUESTIONS = {
 }
 
 
+def delivery_dates(today):
+    """The opening and subsequent questions must offer the same dates."""
+    window = (today + timedelta(days=offset) for offset in range(4))
+    return [day for day in window if day.weekday() != 6]
+
+
 def opening_message(
     reason_code: str, preferred_language: str | None, courier_remark: str | None = None
 ) -> str | None:
@@ -84,8 +90,7 @@ def opening_message(
     question = questions[language]
     if reason_code == "FUTURE_DELIVERY_REQUESTED":
         today = datetime.now(IST).date()
-        window = (today + timedelta(days=offset) for offset in range(4))
-        dates = ", ".join(day.strftime("%d/%m") for day in window if day.weekday() != 6)
+        dates = ", ".join(day.strftime("%d/%m") for day in delivery_dates(today))
         question = question.format(dates=dates)
 
     text = f"{GREETINGS[language]} {question}"
