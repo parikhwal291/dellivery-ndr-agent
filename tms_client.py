@@ -34,6 +34,10 @@ class WriteUnverified(TMSError):
     """The TMS might have saved the change. Check the shipment before retrying."""
 
 
+class TMSRejected(TMSError):
+    """The server explicitly refused the request."""
+
+
 class RequestBudget:
     """One rolling minute of request starts for a single sandbox key."""
 
@@ -99,7 +103,7 @@ def _shipment_path(awb: str) -> str:
     return f"shipments/{awb}"
 
 
-def _validate_action(kind: str, payload: dict) -> date | None:
+def validate_action(kind: str, payload: dict) -> date | None:
     if kind not in ACTION_FIELDS or not isinstance(payload, dict) or payload.keys() != ACTION_FIELDS[kind]:
         raise ValueError("Unknown action or incorrect request fields.")
     if not all(isinstance(value, str) for value in payload.values()):
@@ -121,11 +125,18 @@ def _validate_action(kind: str, payload: dict) -> date | None:
     return None
 
 
+def check_delivery_window(delivery_date: date) -> None:
+    days_ahead = (delivery_date - datetime.now(IST).date()).days
+    if not 0 <= days_ahead <= 3:
+        raise ValueError("Delivery must be today through three days ahead in India.")
+
+
 class TMSClient:
     def __init__(self, api_key: str, *, transport: httpx.BaseTransport | None = None):
         if not api_key or not api_key.isascii() or not api_key.isprintable() or " " in api_key:
             raise ValueError("Invalid TMS key.")
         self._budget = _budget_for(api_key)
+        self.account_ref = sha256(api_key.encode()).hexdigest()
         self._http = httpx.Client(
             base_url=BASE_URL,
             headers={"Authorization": f"Bearer {api_key}"},
@@ -153,9 +164,7 @@ class TMSClient:
             self._budget.acquire(background)
             if delivery_date is not None:
                 # A rate-limit wait can cross midnight in India.
-                days_ahead = (delivery_date - datetime.now(IST).date()).days
-                if not 0 <= days_ahead <= 3:
-                    raise ValueError("Delivery must be today through three days ahead in India.")
+                check_delivery_window(delivery_date)
             try:
                 response = self._http.request(
                     "POST" if writing else "GET", path, params=params, headers=headers, content=body
@@ -176,6 +185,8 @@ class TMSClient:
                     sleep(_retry_delay(None, attempt))
                 continue
 
+            if response.is_client_error:
+                raise TMSRejected(f"TMS returned HTTP {response.status_code}.")
             if not response.is_success:
                 raise TMSError(f"TMS returned HTTP {response.status_code}.")
             if writing and response.status_code == 204:
@@ -244,7 +255,7 @@ class TMSClient:
 
     def write_action(self, awb: str, kind: str, payload: dict, *, idempotency_key: str) -> dict:
         """Submit a previously validated, saved action. Replays must use the same saved row."""
-        delivery_date = _validate_action(kind, payload)
+        delivery_date = validate_action(kind, payload)
         body = json.dumps(payload, sort_keys=True, allow_nan=False).encode()
         path = f"{_shipment_path(awb)}/{kind}"
         return self._request(path, body=body, key=idempotency_key, delivery_date=delivery_date)

@@ -20,15 +20,23 @@ def main() -> None:
 
     try:
         with TMSClient(key) as client:
+            # A booked reattempt can move the original report to the closed feed.
             found = any(
                 report.get("reason_code") == "CUSTOMER_NOT_REACHABLE"
-                for page in client.ndr_pages(awb=awb)
+                for status in ("open", "closed")
+                for page in client.ndr_pages(awb=awb, status=status)
                 for report in page
             )
             if not found:
-                raise SystemExit("Expected test NDR missing from open reports.")
-            client.shipment(awb)
+                raise SystemExit("Expected test NDR missing from sandbox reports.")
+            shipment = client.shipment(awb)
             print("OK: Test NDR and shipment timeline found.")
+            bookings = sum(
+                event.get("event") == "REATTEMPT_SCHEDULED" for event in shipment["timeline"]
+            )
+            print(f"Reattempts on the test shipment: {bookings}")
+            if bookings > 1:
+                raise SystemExit("Multiple bookings detected. Review the test shipment.")
             pages = list(islice(client.ndr_pages(), 2))
             count = sum(len(page) for page in pages)
             print(f"Read {len(pages)} open NDR pages with {count} distinct reports.")
