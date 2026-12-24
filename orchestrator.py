@@ -62,6 +62,8 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
                          and case.reason_code != "ADDRESS_ISSUE")
         choice = None if explicit_date else choice_step(case, text, intent)
         kind = safety_kind(case, intent, text)
+        if explicit_date and kind == "clarification":
+            kind = None  # The calendar can resolve this without asking the model.
         # A short "online" can answer the COD opening even when generic rules are unsure.
         if kind and not (kind == "clarification" and choice and choice.state == "confirming"):
             label = None

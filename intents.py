@@ -90,6 +90,21 @@ DAYS = {
     1: ("tomorrow", "kal", "कल", "நாளை"),
     2: ("day after tomorrow", "parso", "parson", "परसों", "परसो", "நாளை மறுநாள்"),
 }
+# Python's date.weekday() counts from Monday (0) through Sunday (6).
+WEEKDAYS = {
+    name: index
+    for index, names in enumerate((
+        "monday mon somvar somvaar somwar somwaar सोमवार திங்கள் திங்கட்கிழமை",
+        "tuesday tue tues mangalvar mangalvaar mangalwar मंगलवार செவ்வாய் செவ்வாய்க்கிழமை",
+        "wednesday wed budhvar budhvaar budhwar बुधवार புதன் புதன்கிழமை",
+        "thursday thu thur thurs guruvar guruvaar guruwar गुरुवार बृहस्पतिवार வியாழன் வியாழக்கிழமை",
+        "friday fri shukravar shukravaar shukrawar शुक्रवार வெள்ளி வெள்ளிக்கிழமை",
+        "saturday sat shanivar shanivaar shaniwar शनिवार சனி சனிக்கிழமை",
+        "sunday sun ravivar ravivaar raviwar रविवार ஞாயிறு ஞாயிற்றுக்கிழமை",
+    ))
+    for name in names.split()
+}
+
 SLOTS = {
     "morning": ("morning", "subah", "subha", "सुबह", "காலை"),
     "afternoon": ("afternoon", "dopahar", "dopaher", "dophar", "दोपहर", "மதியம்"),
@@ -145,12 +160,8 @@ def _days(words: str) -> tuple[set[int], bool]:
                 remaining = remaining.replace(f" {phrase} ", " ")
     # Check only what is left, so the "day" in "day after tomorrow" is already gone.
     unknown_date = any(char.isdigit() for char in remaining) or _has(
-        remaining, "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-        "mon", "tue", "wed", "thu", "fri", "sat", "sun", "day", "days", "week", "weeks",
+        remaining, *WEEKDAYS, "day", "days", "week", "weeks",
         "weekend", "month", "months", "yesterday", "din", "hafte", "दिन", "हफ्ते", "நாள்", "நாட்கள்",
-        "somvar", "mangalvar", "budhvar", "guruvar", "shukravar", "shanivar", "ravivar",
-        "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार",
-        "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி", "ஞாயிறு",
     )
     return days, unknown_date
 

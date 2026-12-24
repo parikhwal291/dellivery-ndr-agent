@@ -14,6 +14,23 @@ from tms_client import IST
 
 
 class BookingRouteTests(RouteCase):
+    def test_named_day_and_ordinal_use_calendar_before_choice_or_model(self):
+        self.reason = "COD_NOT_READY"
+        self.open_chat()
+        model = self.enterContext(patch.object(self.api.app.state, "model"))
+        question = self.say(self.day.strftime("%A") + " morning")
+        self.assertIn(self.date_text, question)
+        n = self.day.day
+        suffix = "th" if 11 <= n <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+        self.assertIn("evening", self.say(f"{n}{suffix} evening"))
+        model.choose.assert_not_called()
+        self.assertEqual(self.attempts, [])
+        self.assertIn("scheduled", self.say("sure"))
+        self.assertIsNone(self.say("yes"))
+        self.assertEqual(len(self.attempts), 1)
+        self.assertEqual(self.booked["date"], self.day.isoformat())
+        self.assertEqual(self.booked["slot"], "evening")
+
     def test_simultaneous_yes_with_lost_response_books_once(self):
         self.open_chat()
         self.say(self.date_text + " morning")

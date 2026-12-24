@@ -5,7 +5,7 @@ import unittest
 from uuid import uuid4
 
 from conversations import Conversation
-from scheduling import schedule_step
+from scheduling import is_date_reply, schedule_step
 from tms_client import IST
 
 
@@ -13,6 +13,68 @@ FRIDAY = datetime(2026, 12, 25, 11, tzinfo=IST)
 
 
 class SchedulingTests(unittest.TestCase):
+    def test_weekdays_and_ordinals_in_four_languages(self):
+        for text, day, slot, lang in (
+            ("Friday morning", 25, "morning", "en"),
+            ("Please deliver on Monday evening", 28, "evening", "en"),
+            ("Sat, afternoon", 26, "afternoon", "en"),
+            ("on the 25th", 25, None, "en"),
+            ("26th ko shaam", 26, "evening", "hinglish"),
+            ("Shanivaar ko subah bhejo", 26, "morning", "hinglish"),
+            ("सोमवार को शाम", 28, "evening", "hi"),
+            ("२५ तारीख को सुबह", 25, "morning", "hi"),
+            ("சனிக்கிழமை காலை", 26, "morning", "ta"),
+            ("28ஆம் தேதி மாலை", 28, "evening", "ta"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_date_reply(text))
+                step = schedule_step(self.case, text, received_at=FRIDAY)
+                self.assertEqual(step.draft["body"]["date"], f"2026-12-{day}")
+                self.assertEqual(step.draft["body"].get("slot"), slot)
+                self.assertEqual(step.language, lang)
+                self.assertIn(f"{day}/12/2026", step.question)
+                self.assertIsNone(step.confirmed_version)
+
+    def test_sunday_and_outside_window_never_reuse_old_date(self):
+        for text in ("Sunday morning", "27th", "Tuesday", "29th", "24th", "32nd", "25st"):
+            with self.subTest(text=text):
+                self.say("tomorrow evening")
+                result = self.say(text)
+                self.assertEqual(result.state, "waiting")
+                self.assertNotIn("date", result.draft["body"])
+                if text in ("Sunday morning", "27th"):
+                    self.assertIn("Sunday", result.question)
+                self.assertNotIn("27/12", result.question)
+                self.assertIsNone(self.say("yes").confirmed_version)
+
+    def test_ordinal_rollover_leap_day_and_ist_midnight(self):
+        for when, text, expected in (
+            (datetime(2026, 12, 31, 10, tzinfo=IST), "1st morning", "2027-01-01"),
+            (datetime(2026, 12, 31, 10, tzinfo=IST), "2nd afternoon", "2027-01-02"),
+            (datetime(2028, 2, 28, 10, tzinfo=IST), "29th evening", "2028-02-29"),
+            (datetime(2026, 12, 24, 18, 30, tzinfo=timezone.utc), "Monday morning", "2026-12-28"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_date_reply(text))
+                step = schedule_step(self.case, text, received_at=when)
+                self.assertEqual(step.draft["body"]["date"], expected)
+
+    def test_reject_ambiguous_dates_and_address_fragments(self):
+        for text in ("25", "25th Street", "Flat 26, Monday Road", "not Saturday morning",
+                     "Next Monday", "Friday or Saturday", "25th or 26th", "after 3 days evening",
+                     "सोमवार मत भेजना", "சனிக்கிழமை வேண்டாம்", "STOP Monday"):
+            with self.subTest(text=text):
+                self.assertFalse(is_date_reply(text))
+
+    def test_correct_weekday_keeps_slot_but_needs_fresh_confirmation(self):
+        old = self.say("tomorrow morning")
+        current = self.say("Monday")
+        self.assertIn("28/12/2026", current.question)
+        self.assertIn("morning", current.question)
+        self.assertGreater(current.version, old.version)
+        self.assertIsNone(current.confirmed_version)
+        self.assertEqual(self.say("sure").confirmed_version, current.version)
+
     def setUp(self):
         self.case = Conversation(uuid4(), "CUSTOMER_NOT_REACHABLE", "en", "waiting",
                                  None, False, {}, 0, None, None, None)

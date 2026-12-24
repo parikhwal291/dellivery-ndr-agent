@@ -68,10 +68,13 @@ ADDRESS_QUESTIONS = {
 }
 
 
+def delivery_window(today):
+    return [today + timedelta(days=offset) for offset in range(4)]
+
+
 def delivery_dates(today):
     """The opening and subsequent questions must offer the same dates."""
-    window = (today + timedelta(days=offset) for offset in range(4))
-    return [day for day in window if day.weekday() != 6]
+    return [day for day in delivery_window(today) if day.weekday() != 6]
 
 
 def opening_message(

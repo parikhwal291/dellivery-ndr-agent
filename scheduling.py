@@ -4,8 +4,8 @@ from datetime import date, datetime, timedelta
 import re
 from typing import TYPE_CHECKING
 
-from intents import SLOTS, interpret_reply, repeat_proposal
-from openings import delivery_dates
+from intents import SLOTS, WEEKDAYS, interpret_reply, repeat_proposal
+from openings import delivery_dates, delivery_window
 from tms_client import IST
 
 if TYPE_CHECKING:
@@ -58,8 +58,13 @@ SUNDAY = {
 # out of an address, a negation, or a sentence offering two different choices.
 _SLOT_WORDS = {word: slot for slot, words in SLOTS.items() for word in words}
 _DATE_REPLY = re.compile(
-    r"(?P<day>\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2})"
-    r"(?:[ ,]+(?P<slot>" + "|".join(map(re.escape, _SLOT_WORDS)) + r"))?[.!।]?"
+    r"(?:please )?(?:deliver )?(?:on )?(?:the )?"
+    r"(?P<day>\d{1,2}/\d{1,2}(?:/\d{4})?|\d{4}-\d{2}-\d{2}"
+    r"|\d{1,2}(?:st|nd|rd|th| (?:तारीख़?|tarikh|tareekh)|(?:ஆம்|ம்|வது)? தேதி)"
+    r"|" + "|".join(map(re.escape, WEEKDAYS)) + r")"
+    r"(?: (?:ko|को|அன்று))?"
+    r"(?:[ ,]+(?P<slot>" + "|".join(map(re.escape, _SLOT_WORDS)) + r"))?"
+    r"(?: (?:please|bhejo|bhejna|भेजो|भेजना|அனுப்புங்கள்))?[.!।]?"
 )
 
 
@@ -67,7 +72,17 @@ def is_date_reply(text: str) -> bool:
     return _DATE_REPLY.fullmatch(text.strip().casefold()) is not None
 
 
-def _read_date(value, today):
+def _read_date(value: str, today: date) -> date | None:
+    if value in WEEKDAYS:
+        return today + timedelta(days=(WEEKDAYS[value] - today.weekday()) % 7)
+    if "/" not in value and "-" not in value:
+        # Search the actual calendar window, including Sunday for the warning.
+        number = int(re.match(r"\d+", value)[0])
+        if value.endswith(("st", "nd", "rd", "th")):
+            suffix = "th" if 11 <= number <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+            if not value.endswith(suffix):
+                return None
+        return next((day for day in delivery_window(today) if day.day == number), None)
     if "-" in value:
         return date.fromisoformat(value)
     day, month, *year = map(int, value.split("/"))
