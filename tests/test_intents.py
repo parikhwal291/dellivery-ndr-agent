@@ -4,6 +4,15 @@ from intents import Intent, interpret_reply
 
 
 class IntentTests(unittest.TestCase):
+    def test_missed_call_is_not_a_discount(self):
+        self.check_kind("clarify", "कॉल छूट गई थी, अब आ सकते हैं?", "फोन छूट गया था")
+        self.check_kind("no_promise", "कॉल छूट गई, क्या छूट मिलेगी?", "छूट चाहिए")
+
+    def test_tamil_unavailability_is_not_a_delivery_date(self):
+        self.check_kind("clarify", "நாளை நான் இருக்க மாட்டேன்", "இன்று வர மாட்டோம்",
+                        "நாளை மாலை இருக்க முடியாது", "நாளை நான் இல்லை")
+        self.check_kind("reattempt", "நாளை மாலை", "நாளை நான் இருப்பேன்")
+
     def check_kind(self, expected, *messages):
         for message in messages:
             with self.subTest(message=message):

@@ -24,6 +24,34 @@ _ADDRESS_WORDS = {
 }
 
 
+# Only a complete timing question can produce these fixed labels. No captured
+# words, punctuation, conversation history or shipment details leave this step.
+_TIMES = {
+    "LATER": r"(?:a little |a bit )?later|(?:थोड़ी )?देर (?:से|बाद)|(?:thoda )?late|(?:கொஞ்சம் )?தாமதமாக",
+    "AFTER_LUNCH": r"after lunch|खाने के बाद|lunch ke baad|சாப்பிட்ட பிறகு",
+    "NEXT_WEEK": r"next week|अगले हफ्ते|அடுத்த வாரம்",
+}
+_ARRIVAL = re.compile(
+    r"(?:(?:can|could|would) you (?:please )?(?:come|deliver) (?P<after>.+)|"
+    r"(?P<before>.+) (?:आ सकते हैं|आ सकते हो|aa sakte ho|வர முடியுமா))"
+)
+_FLEXIBLE = re.compile(
+    r"(?:any time|anytime) (?P<after>.+) (?:is fine|works)|"
+    r"(?P<before>.+) (?:कभी भी ठीक है|kabhi bhi chalega|எப்போது வந்தாலும் சரி)"
+)
+
+
+def _timing_labels(clean: str) -> str | None:
+    for pattern, label in ((_ARRIVAL, "REQUEST ARRIVAL"), (_FLEXIBLE, "FLEXIBLE")):
+        match = pattern.fullmatch(clean.removesuffix("?") if pattern is _ARRIVAL else clean)
+        if match:
+            time = match["before"] or match["after"]
+            for concept, reviewed in _TIMES.items():
+                if re.fullmatch(reviewed, time):
+                    return f"{label} {concept}"
+    return None
+
+
 def protect(text: str, *, awb: str, name: str = "", address_context: bool = False) -> Protected:
     """Redact the entire turn on any doubt, including mixed private and public content."""
     clean = unicodedata.normalize("NFKC", text).casefold().strip()
@@ -41,4 +69,4 @@ def protect(text: str, *, awb: str, name: str = "", address_context: bool = Fals
         return Protected("[PINCODE]" if digits == 6 else "[PHONE]" if digits >= 10 else "[WITHHELD]")
     if _REVIEWED.fullmatch(clean):
         return Protected(clean, clean)
-    return Protected("[WITHHELD]")
+    return Protected("[WITHHELD]", _timing_labels(clean))

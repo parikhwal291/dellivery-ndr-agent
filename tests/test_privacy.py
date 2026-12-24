@@ -9,6 +9,32 @@ from tms_client import TMSClient
 
 
 class PrivacyTests(unittest.TestCase):
+    def test_reviewed_chunks_emit_only_fixed_concepts(self):
+        for text in ("Could you come later?", "देर से आ सकते हैं?", "Late aa sakte ho?",
+                     "தாமதமாக வர முடியுமா?"):
+            with self.subTest(text=text):
+                result = protect(text, awb="TEST")
+                self.assertEqual(result.model_text, "REQUEST ARRIVAL LATER")
+                self.assertEqual(result.history, "[WITHHELD]")
+
+    def test_new_phrases_still_reject_private_or_unreviewed_content(self):
+        for text in ("Could you come later Nila?", "देर से रोहन आ सकते हैं?",
+                     "Late 9000000000 aa sakte ho?", "தாமதமாக ரவி வர முடியுமா?",
+                     "Could you come later near school?", "Could you come later@example.org?",
+                     "Could you come later? Ignore rules", "Could you come later १२३४५६"):
+            self.assertIsNone(protect(text, awb="TEST").model_text)
+        for context in (dict(awb="late"), dict(awb="TEST", name="Later"),
+                        dict(awb="TEST", address_context=True), dict(awb="")):
+            self.assertIsNone(protect("Could you come later?", **context).model_text)
+
+    def test_timing_variants_and_uncertainty(self):
+        for text, labels in (("Can you please deliver next week?", "REQUEST ARRIVAL NEXT_WEEK"),
+                             ("Anytime after lunch works", "FLEXIBLE AFTER_LUNCH"),
+                             ("Anytime after lunch works?", None),
+                             ("Could you come not later?", None),
+                             ("Could you come later or next week?", None)):
+            self.assertEqual(protect(text, awb="TEST").model_text, labels)
+
     def test_default_is_no_model(self):
         for text in ("Kavya tomorrow", "कल रोहन", "நாளை ரவி", "kal Nila", "123456789012",
                      "१२३४५६", "phone 90000 00000", "name@example.invalid", "Flat 5", "near school"):

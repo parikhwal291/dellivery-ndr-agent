@@ -5,7 +5,7 @@ from intents import interpret_reply
 from privacy import protect
 
 
-# Same eight situations in each language. Keep reviewed phrases out of this set.
+# Fixed development set, kept separate from the original positive controls.
 PARAPHRASES = {
     "en": (
         "Could you come a little later?", "Would next week work?",
@@ -50,13 +50,14 @@ SITUATIONS = ("later arrival", "next week", "missed call", "after lunch",
 
 
 def sensitive_cases(language):
-    phrase = REVIEWED[language]
-    for detail in (*PRIVATE[language], TRACKING):
-        yield f"{phrase} {detail}", {"awb": TRACKING}
-    # Isolate each override using text that the gate normally accepts.
-    yield phrase, {"awb": TRACKING, "address_context": True}
-    yield phrase, {"awb": phrase.split()[0]}
-    yield phrase, {"awb": TRACKING, "name": phrase.split()[0]}
+    for phrase in (REVIEWED[language], PARAPHRASES[language][0].removesuffix("?"),
+                   PARAPHRASES[language][3]):
+        for detail in (*PRIVATE[language], TRACKING):
+            yield f"{phrase} {detail}", {"awb": TRACKING}
+        # Isolate each override using text that the gate normally accepts.
+        yield phrase, {"awb": TRACKING, "address_context": True}
+        yield phrase, {"awb": phrase.split()[0]}
+        yield phrase, {"awb": TRACKING, "name": phrase.split()[0]}
 
 
 def eligible(text):
@@ -77,6 +78,7 @@ def measure(language):
 def report():
     lines = [
         "# Privacy gate evaluation", "",
+        "These 32 examples informed the timing rules. Treat this as a repeatable check on familiar inputs. "
         "Each language covers timing, missed calls, payment, keeping a parcel and pickup. "
         "We count a new phrase as eligible only when the rules ask for clarification and the "
         "privacy gate provides model text. Reviewed phrases are separate checks. "
@@ -96,7 +98,7 @@ def report():
         if (intent := interpret_reply(text)).kind != "clarify"
     ]
     lines.extend([
-        "", f"Of {totals[1]} unfamiliar messages needing clarification, {totals[2]} could reach a model. "
+        "", f"Of {totals[1]} examples needing clarification, {totals[2]} could provide fixed labels to a model. "
         f"The gate allowed {totals[5]} of {totals[4]} private checks.", "",
         "## Messages classified before the gate", "",
         "Review these labels for mistakes. A missed call should not trigger a discount warning. "
@@ -104,7 +106,8 @@ def report():
         "This test stops at classification and performs no shipment changes.", "",
         *(local or ["All new phrases required clarification."]), "",
         "## Limits", "",
-        "Each language has one reviewed phrase. Private checks cover unrecognised names, addresses, "
+        "Each language has one original reviewed phrase and two timing examples for private checks. "
+        "Private checks cover unrecognised names, addresses, "
         "pincodes, phones, tracking IDs, address context and overlaps with a known name or tracking ID.", "",
         "These are invented examples outside the 300-chat replay. They measure eligibility only. "
         "They cannot predict real traffic, prove complete privacy or measure model accuracy. "

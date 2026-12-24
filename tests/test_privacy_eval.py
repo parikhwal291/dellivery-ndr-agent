@@ -26,7 +26,8 @@ class PrivacyEvalTests(unittest.TestCase):
         summary = report()
         for language, examples in PARAPHRASES.items():
             total, unclear, allowed, control, private, exposed = measure(language)
-            self.assertEqual((total, control, private, exposed), (8, 1, 8, 0))
+            self.assertEqual((total, control, private, exposed), (8, 1, 24, 0))
+            self.assertEqual((unclear, allowed), (8, 2))
             self.assertLessEqual(allowed, unclear)
             self.assertLessEqual(unclear, total)
             for text in (*examples, *(text for text, _ in sensitive_cases(language))):

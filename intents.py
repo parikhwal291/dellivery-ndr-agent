@@ -23,6 +23,7 @@ NO = {"no", "no thanks", "no thank you", "nahi", "nahin", "नहीं", "இ�
 NEGATIONS = (
     "not", "dont", "didnt", "cant", "cannot", "never", "no", "wont", "mat", "nahi", "nahin",
     "मत", "नहीं", "नही", "வேண்டாம்", "முடியாது", "வேண்டியதில்லை", "இல்லை",
+    "மாட்டேன்", "மாட்டோம்", "மாட்டார்", "மாட்டார்கள்", "மாட்டான்", "மாட்டாள்",
 )
 NOT_ORDERED = (
     "never ordered", "didnt order", "did not order", "not ordered", "order nahi kiya",
@@ -133,7 +134,9 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
     if has("idiot", "idiots", "go to hell", "stop wasting my time", "useless", "pagal",
            "bekaar", "बेकार", "बेवकूफ", "பயனற்றவர்கள்", "முட்டாள்"):
         return Intent("close_politely", language)
-    if has("refund", "discount", "free delivery", "free shipping", "छूट", "रिफंड",
+    # In a missed call, छूट is a verb. Preserve any separate discount request.
+    offer_words = re.sub(r"(?<!\S)(?:कॉल|काल|फोन|फ़ोन) छूट (?:गई|गयी|गया|गए)(?!\S)", " ", words)
+    if _has(offer_words, "refund", "discount", "free delivery", "free shipping", "छूट", "रिफंड",
            "मुफ्त डिलीवरी", "தள்ளுபடி", "இலவச டெலிவரி", "பணத்தை திருப்பி"):
         return Intent("no_promise", language)
     if has("already paid", "already prepaid", "i paid", "ive paid", "i have paid", "paid already", "payment done",
