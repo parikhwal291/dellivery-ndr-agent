@@ -97,6 +97,25 @@ class SchedulingTests(unittest.TestCase):
         self.assertIsNone(result.confirmed_version)
         self.assertEqual(self.say("Yes, correct").confirmed_version, result.version)
 
+    def test_short_yes_confirms_pending_proposal(self):
+        for text in ("haa", "ha", "हा"):
+            with self.subTest(text=text):
+                proposed = self.say("tomorrow evening")
+                result = self.say(text)
+                self.assertEqual(result.confirmed_version, proposed.version)
+                self.assertEqual(result.draft, proposed.draft)
+
+    def test_short_yes_question_and_correction_do_not_confirm(self):
+        proposed = self.say("tomorrow evening")
+        question = self.say("haa?")
+        self.assertIsNone(question.confirmed_version)
+        self.assertEqual(question.draft, proposed.draft)
+        self.assertEqual(question.question, proposed.question)
+        correction = self.say("haa lekin kal nahi")
+        self.assertIsNone(correction.confirmed_version)
+        self.assertEqual(correction.state, "waiting")
+        self.assertIsNone(self.say("yes").confirmed_version)
+
     def test_slot_first_then_date_and_correction(self):
         self.assertIn("date", self.say("morning").question)
         old = self.say("26/12")
