@@ -1,0 +1,157 @@
+"""Check desk authentication and takeover using fictional sandbox cases."""
+from contextlib import nullcontext
+import os
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from main import app
+from tests.sandbox_case import RouteCase
+
+
+PASSWORD = "fictional-desk-password-for-tests"
+HEADERS = {"X-Desk-Request": "1"}
+
+
+class DeskLoginTests(unittest.TestCase):
+    def test_login_cookie_and_logout_without_database(self):
+        with patch.dict(os.environ, DESK_PASSWORD=PASSWORD, EVAL_ENABLED="0", POLLING_ENABLED="0",
+                        CHAT_WORKERS="0"), patch("ops_routes.database") as db, \
+                TestClient(app, base_url="https://testserver") as api:
+            self.assertEqual(api.get("/ops").status_code, 200)
+            denied = api.get("/api/ops/cases")
+            self.assertEqual(denied.status_code, 401)
+            self.assertEqual(denied.headers["cache-control"], "no-store")
+            self.assertEqual(api.post("/api/ops/login", json={"password": PASSWORD}).status_code, 403)
+            response = api.post("/api/ops/login", headers=HEADERS, json={"password": PASSWORD})
+            self.assertEqual(response.status_code, 200)
+            for flag in ("httponly", "secure", "samesite=strict"):
+                self.assertIn(flag, response.headers["set-cookie"].lower())
+            self.assertNotIn(PASSWORD, response.text)
+            self.assertEqual(api.get("/api/ops/session").status_code, 200)
+            session = api.cookies.get("desk_session")
+            self.assertEqual(api.post("/api/ops/logout", headers=HEADERS).status_code, 204)
+            api.cookies.set("desk_session", session)
+            self.assertEqual(api.get("/api/ops/session").status_code, 401)
+            db.assert_not_called()
+
+    def test_failed_logins_are_limited_and_missing_config_disables_login(self):
+        with patch.dict(os.environ, DESK_PASSWORD="", EVAL_ENABLED="0", POLLING_ENABLED="0",
+                        CHAT_WORKERS="0"), TestClient(app, base_url="https://testserver") as api:
+            args = {"headers": HEADERS, "json": {"password": "fictional-incorrect"}}
+            self.assertEqual(api.post("/api/ops/login", **args).status_code, 503)
+            with patch.dict(os.environ, DESK_PASSWORD=PASSWORD):
+                for _ in range(8):
+                    self.assertEqual(api.post("/api/ops/login", **args).status_code, 401)
+                self.assertEqual(api.post("/api/ops/login", **args).status_code, 429)
+
+
+class DeskRoutes(RouteCase):
+    def login(self):
+        self.api.base_url = "https://testserver"
+        self.enterContext(patch.dict(os.environ, DESK_PASSWORD=PASSWORD))
+        self.enterContext(patch("ops_routes.configured_api_key", return_value=self.secret))
+        self.enterContext(patch("ops_routes.database", lambda _: nullcontext(self.db)))
+        res = self.api.post("/api/ops/login", headers=HEADERS, json={"password": PASSWORD})
+        self.assertEqual(res.status_code, 200)
+
+    def test_takeover_exposes_original_only_to_desk_and_disarms_confirmation(self):
+        self.open_chat()
+        original = "  tomorrow evening  "
+        self.assertTrue(self.say(original))
+        url = "/api/ops/cases/" + self.cid
+        self.assertEqual(self.api.get(url).status_code, 401)
+        self.login()
+        result = self.api.get(url)
+        self.assertEqual(result.status_code, 200)
+        detail = result.json()
+        self.assertEqual(detail["messages"][1]["text"], original)
+        self.assertTrue(detail["chat_path"].startswith("/#private."))
+        self.assertNotIn(self.secret, detail["chat_path"])
+        old = self.chat.get(self.cid)
+        self.assertEqual(self.api.post(url + "/takeover").status_code, 403)
+        self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
+        self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
+        case = self.chat.get(self.cid)
+        self.assertEqual(case.proposal_version, old.proposal_version + 1)
+        self.assertFalse(case.draft)
+        self.assertIsNone(case.reminder_due_at)
+        self.assertIsNone(self.say("yes"))
+        self.assertFalse(self.posts)
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json={"template": "reviewing"}).status_code, 200)
+        self.assertEqual(self.chat.history(self.cid)[-1].sender, "operator")
+        self.assertTrue(self.say("STOP"))
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json={"template": "reviewing"}).status_code, 409)
+        self.assertIsNone(self.api.get(url).json()["chat_path"])
+
+    def test_account_filter_and_metrics(self):
+        self.open_chat()
+        self.login()
+        response = self.api.get("/api/ops/cases", params={"state": "pending"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["cases"], [])
+        data = self.api.get("/api/ops/cases", params={"state": "waiting"}).json()
+        self.assertEqual([row["id"] for row in data["cases"]], [self.cid])
+        self.assertEqual(data["metrics"]["contacted"], 1)
+        self.assertEqual(data["metrics"]["resolved"], 0)
+        self.assertEqual(data["metrics"]["rescued_pct"], 0)
+        with patch("ops_routes.configured_api_key", return_value="fictional-other-key"):
+            self.assertEqual(self.api.get("/api/ops/cases/" + self.cid).status_code, 404)
+            self.assertEqual(self.api.get("/api/ops/cases").json()["cases"], [])
+
+    def test_first_desk_reply_counts_as_contact(self):
+        from datetime import datetime, timezone
+
+        from poll_ndrs import Report, save_reports
+
+        save_reports(self.db, self.account, [
+            Report("untouched", "parcel", "Demo", "fictional", self.reason, 1, datetime.now(timezone.utc), "ta"),
+        ])
+        self.login()
+        record = self.api.get("/api/ops/cases").json()
+        self.assertEqual(record["metrics"]["contacted"], 0)
+        url = "/api/ops/cases/" + record["cases"][0]["id"]
+        self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json={"template": "reviewing"}).status_code, 200)
+        self.assertEqual(self.api.get("/api/ops/cases").json()["metrics"]["contacted"], 1)
+
+    def test_shipments_are_counted_once_and_later_return_excludes_rescue(self):
+        from datetime import timedelta
+
+        from poll_ndrs import Report, save_reports
+
+        self.open_chat()
+        self.login()
+        first = self.db.execute("""
+            SELECT s.customer_ref,c.attempted_at FROM ndr.shipments s
+            JOIN ndr.conversations c USING (account_ref, awb) WHERE c.id=%s
+        """, (self.cid,)).fetchone()
+        report = Report("later-report", "demo", "Demo", first[0], self.reason, 2,
+                        first[1] + timedelta(minutes=60), "en")
+        save_reports(self.db, self.account, [report])
+        later, _ = self.chat.start(report.ndr_id)
+        for cid, kind in ((self.cid, "reattempt"), (later, "rto")):
+            self.db.execute("""
+                UPDATE ndr.conversations SET state='resolved', resolved_at=attempted_at + interval '20 minutes'
+                WHERE id=%s
+            """, (cid,))
+            self.db.execute("""
+                INSERT INTO ndr.actions
+                    (conversation_id, account_ref, awb, proposal_version, kind, request_body, status)
+                VALUES (%s,%s,'demo',1,%s,'{}','succeeded')
+            """, (cid, self.account, kind))
+            metrics = self.api.get("/api/ops/cases").json()["metrics"]
+            self.assertEqual((metrics["contacted"], metrics["resolved"], metrics["median_minutes"]), (1, 1, 20))
+            self.assertEqual(metrics["rescued_pct"], 100 if kind == "reattempt" else 0)
+        # An old success must not resolve a new attempt that falls in the window.
+        self.db.execute("""
+            UPDATE ndr.conversations SET attempted_at = now() - interval '31 days'
+            WHERE account_ref=%s
+        """, (self.account,))
+        new = Report("latest-report", "demo", "Demo", first[0], self.reason, 3,
+                     report.attempted_at, "en")
+        save_reports(self.db, self.account, [new])
+        self.chat.start(new.ndr_id)
+        metrics = self.api.get("/api/ops/cases").json()["metrics"]
+        self.assertEqual((metrics["contacted"], metrics["resolved"], metrics["rescued_pct"]), (1, 0, 0))

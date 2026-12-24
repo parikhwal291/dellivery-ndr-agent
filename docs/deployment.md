@@ -164,3 +164,15 @@ The link grants access to a single case for 24 hours. Anyone holding it can act 
 2. Choose a language and a scenario. Use the quick replies to select a valid day and slot. Check that the chat asks for confirmation before showing a verified change.
 3. Start a new demo. Send `Could you come later?`, then `STOP`. Refresh and check for one acknowledgement and a disabled composer. A local fallback is possible if Gemini is unavailable.
 4. Keep `/health` as the uptime monitor. It never starts a demo or contacts Neon, Gemini or the TMS.
+
+## Sign in to the operations desk
+
+Set a long, unique `DESK_PASSWORD` in Render's **Environment** settings and deploy. Use a password manager to generate and store it. The desk requires at least 24 characters and uses the configured `TMS_API_KEY` to show only that sandbox account. The transcript migration above must already be applied. Open `/ops` on the same service.
+
+The pilot uses one shared desk identity. Sign-in lasts four hours or until the app restarts. The browser gets an HTTP-only session cookie, so JavaScript cannot read it. Sign out on shared computers. Repeated failed sign-ins pause login for up to a minute.
+
+Filter cases by status, reason and time window. Each case shows the conversation and the shipment timeline across attempts. The private chat link expires in 24 hours. Send it only to the intended recipient. Takeover cancels reminders and clears unconfirmed proposals. An outstanding TMS write stays visible for review. The desk can send one of two translated replies after taking over. Customers can refresh their chat to read it. STOP blocks all desk replies.
+
+The metrics count distinct shipments with attempts in the selected window, across all statuses and reasons. Contacted means the app saved an opening or a desk reply. Replied means it saved a customer response. Resolved means the TMS confirmed an action such as a reattempt or return. Provisional rescue uses verified delivery changes and excludes any shipment whose latest verified action was a return. Median resolution time runs from failed attempt to verified action. A provisional rescue does not establish delivery.
+
+To check idle behavior, sign in and open your browser's **Network** panel. Filter for `/api/ops/cases`. While the tab is visible the desk refreshes about every 30 seconds. Switch to another tab for at least 65 seconds. No scheduled requests should appear during that time. Returning to the desk should refresh it once. Existing in-flight requests can finish while the tab is hidden. Other work, such as a due reminder or new report, can wake Neon independently.

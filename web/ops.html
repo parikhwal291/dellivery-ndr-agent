@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delivery desk · Dellivery</title>
+  <link rel="stylesheet" href="/web/ops.css">
+  <script src="/web/ops.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="brand"><img src="/web/mark.svg" alt="">Dellivery <span>Delivery desk</span></div>
+    <button id="logout" hidden>Sign out</button>
+  </div>
+</header>
+<main>
+  <p id="notice" role="status" aria-live="polite">Checking desk session…</p>
+  <form id="login" class="panel login" hidden>
+    <h1>Sign in to the delivery desk</h1>
+    <label for="password">Desk password</label>
+    <input type="password" id="password" autocomplete="current-password" required maxlength="256">
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+  <section id="desk" hidden aria-label="Operations console">
+    <div class="heading">
+      <div><h1>Delivery exceptions</h1><p id="period"></p></div>
+      <button id="refresh">Refresh</button>
+    </div>
+    <dl id="metrics" class="metrics" aria-label="Shipment metrics"></dl>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="cases-title">
+        <div class="section-head">
+          <h2 id="cases-title">Cases</h2>
+          <div class="filters">
+            <label>Status<select id="state">
+              <option value="all">All statuses</option><option value="new">Imported</option>
+              <option value="waiting">Waiting</option><option value="confirming">Confirming</option>
+              <option value="pending">Verifying with TMS</option><option value="handoff">Desk review</option>
+              <option value="resolved">Resolved</option><option value="closed">Closed</option>
+              <option value="blocked">Opted out</option>
+            </select></label>
+            <label>Reason<select id="reason"><option value="">All reasons</option></select></label>
+            <label>Window<select id="days"><option value="1">24 hours</option>
+              <option value="7" selected>7 days</option><option value="30">30 days</option>
+            </select></label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Shipment</th><th scope="col">Reason</th><th scope="col">Status</th></tr></thead>
+            <tbody id="cases"></tbody>
+          </table>
+        </div>
+        <div class="pager"><button id="previous">Previous</button><span id="page"></span><button id="next">Next</button></div>
+      </section>
+      <section class="panel detail" aria-labelledby="detail-title">
+        <div class="section-head">
+          <h2 id="detail-title">Conversation</h2>
+          <p id="case-summary">Select a shipment to see its messages and timeline.</p>
+          <div id="actions" class="actions" hidden>
+            <button class="primary" id="takeover">Take over</button>
+            <button id="copy">Copy private chat link</button>
+          </div>
+          <p id="owned" hidden>Delivery desk owns this case. The bot and reminders are paused.</p>
+        </div>
+        <div id="case-content" hidden>
+          <div class="thread" id="messages" aria-label="Conversation messages"></div>
+          <form id="reply" hidden>
+            <label>Desk reply<select id="template"><option value="reviewing">We’re reviewing your case</option>
+              <option value="details">Ask what to check</option>
+            </select></label>
+            <button type="submit">Send reply</button>
+          </form>
+          <details open class="timeline">
+            <summary>Shipment timeline</summary>
+            <ol id="events"></ol>
+          </details>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -225,5 +225,7 @@ class Conversations:
                 VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id
             """, (case.id, sender, kind, masked_text)).fetchone()
             if sent:
+                if sender == "operator" and case.contacted_at is None:
+                    self.db.execute("UPDATE ndr.conversations SET contacted_at = now() WHERE id = %s", (case.id,))
                 self._event(case.id, "reminder_sent" if kind == "reminder" else "operator_replied")
             return bool(sent)

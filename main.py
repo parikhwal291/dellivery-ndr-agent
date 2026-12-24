@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import customer_chat
+import ops_routes
 from eval_routes import router
 from gemini import configured_model
 from opt_out import RetryQueue
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
     app.state.model = configured_model()
     app.state.sessions = {}
     app.state.accounts = set()
+    app.state.desk = ops_routes.DeskSessions()
     google_dns = os.getenv("NEON_GOOGLE_DNS") == "1"
     queue = app.state.retries = RetryQueue(google_dns=google_dns)
     outreach = app.state.outreach = OutreachQueue(google_dns=google_dns)
@@ -59,6 +61,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(router)
 app.include_router(customer_chat.router)
+app.include_router(ops_routes.router)
 app.mount("/web", StaticFiles(directory=customer_chat.WEB), name="web")
 
 
@@ -66,6 +69,8 @@ app.mount("/web", StaticFiles(directory=customer_chat.WEB), name="web")
 async def eval_gate(request, call_next):
     if request.url.path.startswith("/api/chat/"):
         return await customer_chat.safe_response(request, call_next)
+    if request.url.path.startswith("/api/ops/"):
+        return await ops_routes.safe_response(request, call_next)
     if request.url.path.startswith("/api/eval/") and os.getenv("EVAL_ENABLED") != "1":
         return JSONResponse({"detail": "Not found"}, status_code=404)
     return await call_next(request)
