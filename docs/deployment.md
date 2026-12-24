@@ -1,5 +1,7 @@
 # Deploy Dellivery on Render Free
 
+For an existing service, follow the [Render release and sandbox booking checklist](render-checklist.md).
+
 Start with a public URL ending in `/health` that returns `{"status":"ok"}`. This checks that the web process answers requests. For an existing deployment, see [customer chat](#7-customer-chat) below.
 
 ## 1. Connect GitHub
