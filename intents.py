@@ -56,6 +56,7 @@ REFUSAL_PATTERN = re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, REFUSALS)) 
 # Match the object of the request. A bare reference to stopping a parcel,
 # a driver or a delivery is not permission to block customer contact.
 _CONTACT = r"(?:(?:delivery|order|whatsapp) )?(?:messages?|msgs?|texts?|sms|notifications?|updates?)"
+_STOP_CONTACT_LIST = r"(?:(?:your|the|this) )?(?:contact|messaging|mailing|sms|whatsapp) list"
 _EN_STOP = re.compile(
     r"(?:(?:can|could|would) you |i (?:want|would like) to |id like to )?"
     r"(?:(?:please|kindly|just) ){0,2}(?:"
@@ -65,6 +66,8 @@ _EN_STOP = re.compile(
     r"(?:dont|do not|never) (?:message|text|contact|msg) me(?: .*)?|"
     rf"(?:dont|do not|never) send (?:me )?(?:any )?(?:(?:more|further) )?{_CONTACT}|"
     rf"(?:no more |i (?:dont|do not) want (?:any )?(?:more )?){_CONTACT}|"
+    rf"(?:remove|delete) my (?:phone |mobile )?number(?: from {_STOP_CONTACT_LIST})?|"
+    rf"take my (?:phone |mobile )?number off {_STOP_CONTACT_LIST}|"
     rf"opt out(?: of (?:these )?{_CONTACT})?|unsubscribe(?: me)?)"
     r"(?: (?:ever again|again|anymore|any more|from now on|please|thanks|now|"
     r"on whatsapp|about (?:this|my|the) (?:order|delivery|parcel))){0,3}"
@@ -75,15 +78,23 @@ _HINGLISH_STOP = re.compile(
     r"(?:(?:bhejna|karna) )?bandh? (?:karo|kro|kar do|kar dijiye|kijiye)|"
     r"(?:nahi|nahin) chahiye)(?!\S)"
 )
+_HINGLISH_STOP_FIRST = re.compile(
+    rf"(?:please )?bandh? (?:karo|kro|kar do|kar dijiye|kijiye) "
+    rf"(?:(?:ye|yeh|ye wale|yeh wale) )?{_CONTACT}(?: please)?"
+)
 _HINDI_STOP = re.compile(
     r"(?<!\S)(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|नोटिफिकेशन) (?:"
     r"(?:मत|न|ना) (?:करो|करना|करें|कीजिए|भेजो|भेजना|भेजें|भेजिए)|"
     r"(?:(?:करना|भेजना) )?बंद (?:करो|करें|कर दो|कर दीजिए|कीजिए)|नहीं चाहिए)(?!\S)"
 )
+_TAMIL_CONTACT = r"(?:மெசேஜ்|மெசேஜ்கள்|மேசேஜ்|செய்தி|செய்திகள்|குறுஞ்செய்தி|குறுஞ்செய்திகள்|எஸ்எம்எஸ்)"
 _TAMIL_STOP = re.compile(
-    r"(?<!\S)(?:மெசேஜ்|மெசேஜ்கள்|மேசேஜ்|செய்தி|செய்திகள்|குறுஞ்செய்தி|குறுஞ்செய்திகள்|எஸ்எம்எஸ்) "
+    rf"(?<!\S){_TAMIL_CONTACT} "
     r"(?:அனுப்பாதீர்கள்|அனுப்பாதீங்க|அனுப்பாதே|பண்ணாதீங்க|(?:(?:அனுப்ப|பண்ண) )?வேண்டாம்|"
     r"(?:அனுப்புவதை )?நிறுத்துங்கள்)(?!\S)"
+)
+_TAMIL_DO_NOT_MESSAGE = re.compile(
+    rf"(?:(?:தயவுசெய்து|எனக்கு|இனி) ){{0,3}}{_TAMIL_CONTACT} (?:செய்யாதீர்கள்|செய்யாதீங்க|செய்யாதே)"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று", "இன்றே"),
@@ -191,11 +202,12 @@ def _opt_out(text: str, words: str) -> Intent | None:
         clause = _clean(part)
         if _EN_STOP.fullmatch(clause):
             return Intent("opt_out", "en")
-        if _HINGLISH_STOP.search(clause) or clause in {"stop bhejna", "stop bhejna band karo"}:
+        if (_HINGLISH_STOP.search(clause) or _HINGLISH_STOP_FIRST.fullmatch(clause)
+                or clause in {"stop bhejna", "stop bhejna band karo"}):
             return Intent("opt_out", "hinglish")
         if _HINDI_STOP.search(clause):
             return Intent("opt_out", "hi")
-        if _TAMIL_STOP.search(clause):
+        if _TAMIL_STOP.search(clause) or _TAMIL_DO_NOT_MESSAGE.fullmatch(clause):
             return Intent("opt_out", "ta")
     return None
 

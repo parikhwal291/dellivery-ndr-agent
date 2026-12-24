@@ -25,6 +25,23 @@ class IntentTests(unittest.TestCase):
                     self.assertEqual(result.kind, "opt_out")
                     self.assertEqual(result.language, lang)
 
+    def test_remove_number_and_reordered_contact_commands_opt_out(self):
+        for language, phrases in (
+            ("en", ("Remove my number", "Please remove my phone number from your contact list",
+                    "Take my number off your messaging list")),
+            ("hinglish", ("Band karo yeh messages", "Band kar do ye msg please")),
+            ("ta", ("எனக்கு மெசேஜ் செய்யாதீர்கள்", "தயவுசெய்து செய்தி செய்யாதீங்க")),
+        ):
+            for phrase in phrases:
+                with self.subTest(phrase=phrase):
+                    result = interpret_reply(phrase)
+                    self.assertEqual((result.kind, result.language), ("opt_out", language))
+
+    def test_remove_number_and_stop_do_not_infer_opt_out_from_delivery(self):
+        self.check_kind("clarify", "delivery band mat karo", "Band mat karo yeh messages",
+                        "Don't remove my number", "Remove my number from the delivery label",
+                        "எனக்கு மெசேஜ் செய்யாதீர்கள் என்று நான் சொல்லவில்லை")
+
     def test_keep_contact_or_stop_delivery_is_not_opt_out(self):
         self.check_kind("clarify", "Don't stop the delivery", "Please don't stop sending me messages",
                         "Never stop texting me", "Do not unsubscribe me", "I don't want to stop messaging",
