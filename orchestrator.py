@@ -44,7 +44,7 @@ def start_chat(chat, client, awb, report, row, outreach):
     return cid, opening
 
 
-def respond(chat, client, opt_outs, cid, text, *, received_at):
+def respond(chat, client, opt_outs, cid, text, *, received_at, model=None):
     """Return one customer-visible message or silence after all synchronous work."""
     case = chat.get(cid)
     if case.blocked:
@@ -62,7 +62,18 @@ def respond(chat, client, opt_outs, cid, text, *, received_at):
         kind = safety_kind(case, intent, text)
         # A short "online" can answer the COD opening even when generic rules are unsure.
         if kind and not (kind == "clarification" and choice and choice.state == "confirming"):
-            return safety_reply(chat, case, intent.language, kind)
+            label = None
+            if kind == "clarification" and model is not None:
+                awb, previous = chat.db.execute("""
+                    SELECT awb, (SELECT event_code FROM ndr.timeline_events
+                        WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1)
+                    FROM ndr.conversations c WHERE id=%s AND account_ref=%s
+                """, (cid, chat.account)).fetchone()
+                signal = protect(text, awb=awb).model_text
+                if signal and previous != "clarification":
+                    # No transaction or row lock while waiting for the provider.
+                    label = model.choose(signal)
+            return safety_reply(chat, case, intent.language, kind, label=label)
 
         if choice is not None:
             if not save_choice(chat, case, choice):

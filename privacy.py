@@ -41,6 +41,12 @@ _FLEXIBLE = re.compile(
 )
 
 
+def approved_signal(signal: str) -> bool:
+    return isinstance(signal, str) and (bool(_REVIEWED.fullmatch(signal)) or signal in {
+        f"{label} {time}" for label in ("REQUEST ARRIVAL", "FLEXIBLE") for time in _TIMES
+    })
+
+
 def _timing_labels(clean: str) -> str | None:
     for pattern, label in ((_ARRIVAL, "REQUEST ARRIVAL"), (_FLEXIBLE, "FLEXIBLE")):
         match = pattern.fullmatch(clean.removesuffix("?") if pattern is _ARRIVAL else clean)

@@ -111,6 +111,7 @@ def reply(id: UUID, body: Reply, request: Request):
         with (TMSClient(secret) as client, database(state) as db,
               incoming(db, client.account_ref, id, state.outreach) as chat):
             opt_outs = OptOuts(db, client, secret, state.retries, state.outreach)
-            return messages(respond(chat, client, opt_outs, id, body.text, received_at=received_at))
+            return messages(respond(chat, client, opt_outs, id, body.text,
+                                    received_at=received_at, model=state.model))
     except (SystemExit, psycopg.Error, TMSError, ValueError, LookupError):
         return JSONResponse({"detail": "Could not process the message."}, status_code=503)

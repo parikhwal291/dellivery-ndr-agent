@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from eval_routes import router
+from gemini import configured_model
 from opt_out import RetryQueue
 from outreach import OutreachQueue
 from poll_ndrs import configured_api_key, poll_forever
@@ -15,6 +16,7 @@ from poll_ndrs import configured_api_key, poll_forever
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.model = configured_model()
     app.state.sessions = {}
     app.state.accounts = set()
     google_dns = os.getenv("NEON_GOOGLE_DNS") == "1"

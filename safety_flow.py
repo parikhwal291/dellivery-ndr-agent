@@ -30,6 +30,34 @@ TEXT = {
 }
 
 
+QUESTIONS = {
+    "LATER": {
+        "en": "Which date and later delivery slot would work for you?",
+        "hi": "किस तारीख को और किस बाद के समय पर डिलीवरी चाहिए?",
+        "hinglish": "Kaunsi date aur kaunsa later delivery slot theek rahega?",
+        "ta": "எந்தத் தேதியில், எவ்வளவு நேரம் கழித்து வரலாம்?",
+    },
+    "AFTER_LUNCH": {
+        "en": "Which date works for you, and would you prefer afternoon or evening?",
+        "hi": "किस तारीख को डिलीवरी चाहिए और दोपहर या शाम में कौन सा समय ठीक रहेगा?",
+        "hinglish": "Kaunsi date theek rahegi, aur dopahar ya shaam?",
+        "ta": "எந்தத் தேதி வசதியாக இருக்கும்? மதியமா, மாலையா?",
+    },
+    "DATE": {
+        "en": "Which exact delivery date do you mean? Please give the day and month.",
+        "hi": "डिलीवरी के लिए कौन सी तारीख चाहिए? दिन और महीना बताइए।",
+        "hinglish": "Delivery ki exact date kya hai? Din aur mahina batayein.",
+        "ta": "எந்தத் தேதியில் டெலிவரி வேண்டும்? தேதியும் மாதமும் சொல்லுங்கள்.",
+    },
+    "OTHER_DAY": {
+        "en": "Which other date and time would suit you?",
+        "hi": "कौन सी दूसरी तारीख और समय आपके लिए ठीक रहेगा?",
+        "hinglish": "Kaunsi doosri date aur time theek rahega?",
+        "ta": "வேறு எந்தத் தேதியும் நேரமும் உங்களுக்கு வசதியாக இருக்கும்?",
+    },
+}
+
+
 def safety_kind(case, intent, text):
     if intent.kind in TEXT:
         return intent.kind
@@ -40,7 +68,7 @@ def safety_kind(case, intent, text):
     return None
 
 
-def safety_reply(chat, case, language, kind):
+def safety_reply(chat, case, language, kind, *, label=None):
     """Withdraw stale consent, log a safe label, and stop automation on close or handoff."""
     with chat.db.transaction():
         current = chat.get(case.id, lock=True)
@@ -57,7 +85,9 @@ def safety_reply(chat, case, language, kind):
         language = language or current.language or "en"
         answer = TEXT.get(kind, {}).get(language, "")
         state = {"handoff": "handoff", "close_politely": "closed"}.get(kind, "waiting")
-        if state == "waiting":
+        if kind == "clarification" and label in QUESTIONS:
+            answer = QUESTIONS[label][language]
+        elif state == "waiting":
             prompt = opening_message(current.reason_code, language).removeprefix(GREETINGS[language])
             answer = (answer + prompt).strip()
         turn = chat.record_reply(case.id, masked_text="[CUSTOMER REQUEST]", language=language)

@@ -239,7 +239,7 @@ def replay(api, db, row):
 
 def batch(rows, google_dns):
     with (scratch_database(google_dns) as db,
-          patch.dict(os.environ, EVAL_ENABLED="1", POLLING_ENABLED="0"),
+          patch.dict(os.environ, EVAL_ENABLED="1", POLLING_ENABLED="0", GEMINI_ENABLED="0"),
           patch("main.OutreachQueue.run"), patch("main.RetryQueue.run"),
           patch("eval_routes.database", lambda _: nullcontext(db)),
           patch("httpx.HTTPTransport.handle_request", side_effect=RuntimeError("Network disabled")),
