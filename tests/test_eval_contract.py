@@ -27,6 +27,7 @@ class ContractTests(unittest.TestCase):
                 self.assertEqual(invalid.status_code, 422)
                 self.assertNotIn("fictional-secret", invalid.text)
                 self.assertEqual(api.post(url, json={"text": "   "}).status_code, 422)
+                self.assertEqual(api.post(url, json={"text": "bad\x00input"}).status_code, 422)
                 self.assertEqual(api.post(url, json={"text": "yes"}).status_code, 404)
             client.assert_not_called()
             db.assert_not_called()

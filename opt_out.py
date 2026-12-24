@@ -31,7 +31,7 @@ class OptOuts:
         self.secret = secret
         self.queue = queue
 
-    def _save(self, cid, language):
+    def _save(self, cid, language, raw_text):
         if not self.db.autocommit or self.db.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             raise RuntimeError("STOP requires a dedicated connection.")
         with self.db.transaction():
@@ -64,9 +64,9 @@ class OptOuts:
             """, (cid,)).fetchone()[0]
             ack = ACK.get(language or saved_language, ACK["en"])
             self.db.execute("""
-                INSERT INTO ndr.messages (conversation_id,sender,kind,masked_text)
-                VALUES (%s,'customer','chat','[STOP]'), (%s,'agent','stop_ack',%s)
-            """, (cid, cid, ack))
+                INSERT INTO ndr.messages (conversation_id,sender,kind,masked_text,raw_text)
+                VALUES (%s,'customer','chat','[STOP]',%s), (%s,'agent','stop_ack',%s,NULL)
+            """, (cid, raw_text, cid, ack))
             self._event(cid, "contact_blocked")
             key = self.db.execute("""
                 INSERT INTO ndr.actions (conversation_id,account_ref,awb,proposal_version,
@@ -82,8 +82,8 @@ class OptOuts:
         self.db.execute("INSERT INTO ndr.timeline_events (conversation_id,event_code) VALUES (%s,%s)",
                         (cid, code))
 
-    def stop(self, cid, language=None):
-        saved = self._save(cid, language)
+    def stop(self, cid, language=None, *, raw_text=None):
+        saved = self._save(cid, language, raw_text)
         if not saved:
             return None
         ack, key, awb = saved

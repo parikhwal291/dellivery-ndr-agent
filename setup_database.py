@@ -60,15 +60,32 @@ def verify_schema(db: psycopg.Connection) -> None:
         raise SystemExit("A repeated STOP created a second contact block.")
 
 
+def upgrade_private_transcripts(db: psycopg.Connection) -> None:
+    """Add optional storage for originals while preserving existing message history."""
+    with db.transaction():
+        db.execute("SET LOCAL lock_timeout = '5s'")
+        db.execute("""
+            ALTER TABLE ndr.messages ADD COLUMN IF NOT EXISTS raw_text text
+            CONSTRAINT messages_raw_text_customer_only CHECK (raw_text IS NULL OR sender = 'customer')
+        """)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--google-dns", action="store_true", help="Resolve Neon using Google DNS.")
-    parser.add_argument("--apply", action="store_true", help="Create the ndr schema in Postgres.")
+    operation = parser.add_mutually_exclusive_group()
+    operation.add_argument("--apply", action="store_true", help="Create the ndr schema in Postgres.")
+    operation.add_argument("--upgrade-private-transcripts", action="store_true",
+                           help="Add private transcript storage to an existing database.")
     args = parser.parse_args()
     schema = (Path(__file__).parent / "db" / "schema.sql").read_text(encoding="utf-8")
 
     try:
         with connect_database(google_dns=args.google_dns) as db:
+            if args.upgrade_private_transcripts:
+                upgrade_private_transcripts(db)
+                print("OK: Private transcript storage is ready.")
+                return
             # The preview and all its sample rows disappear together, even on success.
             with db.transaction(force_rollback=True):
                 db.execute("CREATE SCHEMA ndr_preview")

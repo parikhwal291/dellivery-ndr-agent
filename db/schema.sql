@@ -40,6 +40,7 @@ CREATE TABLE messages (
     sender text NOT NULL CHECK (sender IN ('customer', 'agent', 'operator')),
     kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'opening', 'reminder', 'stop_ack')),
     masked_text text NOT NULL,
+    raw_text text CONSTRAINT messages_raw_text_customer_only CHECK (raw_text IS NULL OR sender = 'customer'),
     created_at timestamptz NOT NULL DEFAULT now()
 );
 

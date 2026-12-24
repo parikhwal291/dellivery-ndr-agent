@@ -95,13 +95,13 @@ def choice_step(case, text, intent):
     return None
 
 
-def save_choice(chat, case, step):
+def save_choice(chat, case, step, *, raw_text=None):
     """Reject stale decisions under the same database lock used by STOP and takeover."""
     with chat.db.transaction():
         current = chat.get(case.id, lock=True)
         if not current.agent_can_reply or current.proposal_version != case.proposal_version:
             return False
-        turn = chat.record_reply(case.id, masked_text="[DELIVERY CHOICE]", language=step.language)
+        turn = chat.record_reply(case.id, masked_text="[DELIVERY CHOICE]", language=step.language, raw_text=raw_text)
         if not turn:
             return False
         if step.question is None:

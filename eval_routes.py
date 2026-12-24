@@ -32,6 +32,9 @@ class Reply(BaseModel):
     def require_content(cls, value):
         if not value.strip():
             raise ValueError("Empty message")
+        if "\x00" in value:
+            raise ValueError("Invalid message")
+        value.encode("utf-8")  # Reject invalid Unicode before saving text in Postgres.
         return value
 
 

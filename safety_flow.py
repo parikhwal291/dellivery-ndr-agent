@@ -71,7 +71,7 @@ def safety_kind(case, intent, text):
     return None
 
 
-def safety_reply(chat, case, language, kind, *, label=None):
+def safety_reply(chat, case, language, kind, *, label=None, raw_text=None):
     """Withdraw stale consent, log a safe label, and stop automation on close or handoff."""
     with chat.db.transaction():
         current = chat.get(case.id, lock=True)
@@ -93,7 +93,7 @@ def safety_reply(chat, case, language, kind, *, label=None):
         elif state == "waiting":
             prompt = opening_message(current.reason_code, language).removeprefix(GREETINGS[language])
             answer = (answer + prompt).strip()
-        turn = chat.record_reply(case.id, masked_text="[CUSTOMER REQUEST]", language=language)
+        turn = chat.record_reply(case.id, masked_text="[CUSTOMER REQUEST]", language=language, raw_text=raw_text)
         if not turn or not chat.record_question(case.id, reply_to=turn, masked_text=answer):
             return None
         chat.db.execute("""

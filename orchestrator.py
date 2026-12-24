@@ -44,14 +44,16 @@ def start_chat(chat, client, awb, report, row, outreach):
     return cid, opening
 
 
-def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expected_version=None):
+def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expected_version=None,
+            retain_original=True):
     """Return one customer-visible message or silence after all synchronous work."""
     case = chat.get(cid)
     if case.blocked:
         return None
+    raw_text = text if retain_original else None
     intent = interpret_reply(text)
     if intent.kind == "opt_out":
-        return opt_outs.stop(cid, intent.language)
+        return opt_outs.stop(cid, intent.language, raw_text=raw_text)
     if expected_version is not None and case.proposal_version != expected_version:
         return None
 
@@ -77,10 +79,10 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
                 if signal and previous != "clarification":
                     # No transaction or row lock while waiting for the provider.
                     label = model.choose(signal)
-            return safety_reply(chat, case, intent.language, kind, label=label)
+            return safety_reply(chat, case, intent.language, kind, label=label, raw_text=raw_text)
 
         if choice is not None:
-            if not save_choice(chat, case, choice):
+            if not save_choice(chat, case, choice, raw_text=raw_text):
                 return None
             if choice.question:
                 return choice.question
@@ -88,14 +90,14 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
 
         address = address_step(case, text, client.serviceable)
         if address is not None:
-            if not save_address_turn(chat, case, address):
+            if not save_address_turn(chat, case, address, raw_text=raw_text):
                 return None
             if address.question:
                 return address.question
             return booking_result(chat, client, case, confirmed_version=case.proposal_version)
 
         step = chat.schedule_turn(cid, text, received_at=received_at,
-                                  expected_version=case.proposal_version)
+                                  expected_version=case.proposal_version, raw_text=raw_text)
         if step is not None:
             if step.confirmed_version is None:
                 return step.question
@@ -106,7 +108,7 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
     awb = chat.db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (cid,)).fetchone()[0]
     protected = protect(text, awb=awb, address_context=case.reason_code == "ADDRESS_ISSUE"
                         or case.draft.get("kind") == "address" or intent.kind == "address_update")
-    turn = chat.record_reply(cid, masked_text=protected.history, language=intent.language)
+    turn = chat.record_reply(cid, masked_text=protected.history, language=intent.language, raw_text=raw_text)
     if turn and case.state == "pending":
         return booking_result(chat, client, case)
     question = HELP.get(intent.language or case.language, HELP["en"])

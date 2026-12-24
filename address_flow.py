@@ -181,13 +181,13 @@ def address_step(case, text, serviceable):
     return AddressStep(draft, language, words["confirm"].format(address=address), "confirming")
 
 
-def save_address_turn(chat, case, step):
+def save_address_turn(chat, case, step, *, raw_text=None):
     """The serviceability call ran outside the lock. Discard stale results after a race."""
     with chat.db.transaction():
         current = chat.get(case.id, lock=True)
         if not current.agent_can_reply or current.proposal_version != case.proposal_version:
             return False
-        turn = chat.record_reply(case.id, masked_text="[ADDRESS]", language=step.language)
+        turn = chat.record_reply(case.id, masked_text="[ADDRESS]", language=step.language, raw_text=raw_text)
         if not turn:
             return False
         if step.question is None:

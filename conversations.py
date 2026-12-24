@@ -1,4 +1,4 @@
-"""Account-scoped memory for web chat. Callers supply already-masked chat text."""
+"""Account-scoped memory for web chat. Normal history selects masked text only."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -116,7 +116,8 @@ class Conversations:
             return case.id, text
 
     def record_reply(
-        self, conversation_id: UUID, *, masked_text: str, language: str | None = None
+        self, conversation_id: UUID, *, masked_text: str, language: str | None = None,
+        raw_text: str | None = None,
     ) -> int | None:
         """Save a normal customer reply after safety checks. None keeps the current language."""
         if not masked_text.strip() or (language is not None and language not in GREETINGS):
@@ -126,9 +127,9 @@ class Conversations:
             if case.blocked or case.state in ("new", "closed", "resolved"):
                 return None
             message_id = self.db.execute("""
-                INSERT INTO ndr.messages (conversation_id, sender, masked_text)
-                VALUES (%s, 'customer', %s) RETURNING id
-            """, (case.id, masked_text)).fetchone()[0]
+                INSERT INTO ndr.messages (conversation_id, sender, masked_text, raw_text)
+                VALUES (%s, 'customer', %s, %s) RETURNING id
+            """, (case.id, masked_text, raw_text)).fetchone()[0]
             self.db.execute("""
                 UPDATE ndr.conversations SET language = COALESCE(%s, language),
                     reminder_due_at = NULL, handoff_due_at = NULL
@@ -139,7 +140,7 @@ class Conversations:
             return message_id
 
     def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime,
-                      expected_version: int | None = None) -> ScheduleStep | None:
+                      expected_version: int | None = None, raw_text: str | None = None) -> ScheduleStep | None:
         """Save one scheduling turn atomically. The caller handles STOP and other flows."""
         with self.db.transaction():
             case = self.get(conversation_id, lock=True)
@@ -160,7 +161,7 @@ class Conversations:
                 return None
             awb = self.db.execute("SELECT awb FROM ndr.conversations WHERE id=%s", (case.id,)).fetchone()[0]
             safe = protect(text, awb=awb, address_context=case.reason_code == "ADDRESS_ISSUE")
-            turn = self.record_reply(case.id, masked_text=safe.history, language=step.language)
+            turn = self.record_reply(case.id, masked_text=safe.history, language=step.language, raw_text=raw_text)
             if turn is None:
                 return None
             self.db.execute("""

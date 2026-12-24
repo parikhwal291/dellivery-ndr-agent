@@ -213,7 +213,7 @@ def visit(request, token, turn=None):
             with (TMSClient(key) if key else nullcontext(DemoParcel(account))) as client:
                 opt = OptOuts(db, client, key, state.retries if key else None, state.outreach)
                 respond(chat, client, opt, cid, turn.text, received_at=received, model=state.model,
-                        expected_version=turn.version)
+                        expected_version=turn.version, retain_original=key is not None)
             if chat.reply_recorded:
                 state.outreach.cancel((account, cid))
         return snapshot(chat, cid)

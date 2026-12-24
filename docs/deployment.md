@@ -51,6 +51,18 @@ In [UptimeRobot Free](https://uptimerobot.com/pricing/), create one **Keyword** 
 
 [Render Free](https://render.com/docs/free) can sleep after 15 minutes without inbound traffic. Waking can take about a minute. An external monitor cannot guarantee availability. One continuously running service uses 744 of the workspace's 750 free hours in January. Check the workspace usage regularly. Health checks must stay independent of Neon, the TMS and Gemini.
 
+## Upgrade an existing database for private transcripts
+
+Before deploying the transcript code to Render, run this from the project folder with the same Neon database in local `.env`.
+
+```powershell
+.\.venv\Scripts\python.exe setup_database.py --google-dns --upgrade-private-transcripts
+```
+
+Expect `OK: Private transcript storage is ready.` The migration adds an optional column to the messages table. Existing messages keep their masked history and have no original text to recover. Running the command again is safe. A fresh setup already includes the column.
+
+Accepted customer replies from private chats and judge sessions keep their original text in Neon. The public demo stores masked history. There is no HTTP route exposing the originals at this step. Customer history reads the masked column, and the private address confirmation still shows the proposed address for the customer to approve. Use fictional data for the hackathon.
+
 ## 4. Enable automatic NDR imports after database setup
 
 The app starts with polling off. First install the six tables in the Neon `ndr` schema once. To check the first two pages locally, use this PowerShell command from the project folder. The Google DNS option is for the local Windows lookup issue.
