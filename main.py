@@ -6,7 +6,9 @@ from threading import Event, Thread
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
+import customer_chat
 from eval_routes import router
 from gemini import configured_model
 from opt_out import RetryQueue
@@ -31,7 +33,12 @@ async def lifespan(app: FastAPI):
             queue.schedule(configured_api_key(), datetime.now(timezone.utc))
         except SystemExit:
             pass
-    if workers or os.getenv("EVAL_ENABLED") == "1":
+    if workers or os.getenv("EVAL_ENABLED") == "1" or os.getenv("CHAT_WORKERS") == "1":
+        if not workers and os.getenv("CHAT_WORKERS") == "1":
+            try:
+                queue.schedule(configured_api_key(), datetime.now(timezone.utc))
+            except SystemExit:
+                pass
         outreach.schedule(None, outreach.now())
         workers.append(Thread(target=outreach.run, name="chat-deadlines", daemon=True))
         workers.append(Thread(target=queue.run, name="stop-retries", daemon=True))
@@ -50,10 +57,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(router)
+app.include_router(customer_chat.router)
+app.mount("/web", StaticFiles(directory=customer_chat.WEB), name="web")
 
 
 @app.middleware("http")
 async def eval_gate(request, call_next):
+    if request.url.path.startswith("/api/chat/"):
+        return await customer_chat.safe_response(request, call_next)
     if request.url.path.startswith("/api/eval/") and os.getenv("EVAL_ENABLED") != "1":
         return JSONResponse({"detail": "Not found"}, status_code=404)
     return await call_next(request)

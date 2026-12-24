@@ -44,7 +44,7 @@ def start_chat(chat, client, awb, report, row, outreach):
     return cid, opening
 
 
-def respond(chat, client, opt_outs, cid, text, *, received_at, model=None):
+def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expected_version=None):
     """Return one customer-visible message or silence after all synchronous work."""
     case = chat.get(cid)
     if case.blocked:
@@ -52,6 +52,8 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None):
     intent = interpret_reply(text)
     if intent.kind == "opt_out":
         return opt_outs.stop(cid, intent.language)
+    if expected_version is not None and case.proposal_version != expected_version:
+        return None
 
     if case.agent_can_reply:
         # Only the date parser can tell a displayed date from other numeric input.

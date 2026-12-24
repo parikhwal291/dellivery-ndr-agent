@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dellivery · Delivery chat</title>
+<link rel="stylesheet" href="/web/chat.css">
+<link rel="icon" href="/web/mark.svg">
+<script defer src="/web/chat.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+<symbol id="reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6"/></symbol>
+<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+<symbol id="box" viewBox="0 0 24 24"><path d="m3 7 9-5 9 5v10l-9 5-9-5zm0 0 9 5 9-5m-9 5v10M7.5 4.5l9 5"/></symbol>
+<symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/></symbol>
+</svg>
+<header><nav>
+<div class="brand"><img src="/web/mark.svg" alt="">Dellivery</div>
+<span class="badge" id="mode">Demo</span>
+<button id="restart"><svg><use href="#reset"/></svg>New demo</button>
+</nav></header>
+<main>
+<aside>
+<div class="art"><img src="/web/parcel.svg" alt=""></div>
+<div class="summary">
+<div class="eyebrow"><svg><use href="#box"/></svg> YOUR DELIVERY</div>
+<h1 id="title">Delivery attempted</h1>
+<p id="description">We couldn't reach you. Tell us when to try again.</p>
+<div id="settings">
+<label for="reason">Demo scenario</label>
+<select id="reason">
+<option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
+<option value="FUTURE_DELIVERY_REQUESTED">Delivery on another day</option>
+<option value="ADDRESS_ISSUE">Address correction</option>
+<option value="COD_NOT_READY">Cash payment unavailable</option>
+<option value="CUSTOMER_REFUSED">Parcel refused</option>
+</select>
+<p class="note">Simulated parcel. Use fictional details only. No real delivery will change.</p>
+</div>
+</div>
+</aside>
+<section class="chat" aria-label="Delivery chat">
+<div class="bar">
+<div class="avatar"><img src="/web/mark.svg" alt=""></div>
+<div class="identity"><strong>Dellivery Assistant</strong><small id="status">Delivery support</small></div>
+<label class="language"><svg><use href="#globe"/></svg>
+<select aria-label="Chat language" id="language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="ta">தமிழ்</option></select>
+</label>
+<button id="refresh" aria-label="Refresh conversation" title="Refresh conversation"><svg><use href="#reset"/></svg></button>
+</div>
+<div id="thread" role="log" aria-live="polite"></div>
+<div id="feedback" role="status"></div>
+<div id="actions"></div>
+<form id="composer">
+<input id="message" aria-label="Message" placeholder="Type a message…" maxlength="1000" autocomplete="off" required>
+<button id="send" aria-label="Send message"><svg viewBox="0 0 24 24"><path d="M21 3 3 10l8 3 3 8zM11 13 21 3"/></svg></button>
+</form>
+<footer><button id="desk"><svg><use href="#person"/></svg><span>Ask a person</span></button><span id="stop">Type STOP to opt out</span></footer>
+</section>
+</main></body></html>

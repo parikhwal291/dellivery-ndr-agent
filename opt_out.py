@@ -91,7 +91,8 @@ class OptOuts:
             self._sync(key, cid, awb, 0)
         except (psycopg.Error, ValueError):
             # The block and retry record have already committed.
-            self.queue.schedule(self.secret, now() + timedelta(minutes=1))
+            if self.queue is not None:
+                self.queue.schedule(self.secret, now() + timedelta(minutes=1))
         return ack
 
     def _verified(self, awb):
@@ -130,7 +131,7 @@ class OptOuts:
             """, ("succeeded" if success else "pending", due, key, count))
             if updated.rowcount:
                 self._event(cid, "opt_out_synced" if success else "opt_out_retry_due")
-        if due:
+        if due and self.queue is not None:
             self.queue.schedule(self.secret, due)
 
     def recover(self):

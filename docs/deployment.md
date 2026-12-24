@@ -1,6 +1,6 @@
-# Deploy the health check on Render Free
+# Deploy Dellivery on Render Free
 
-Today's goal is a public URL ending in `/health` that returns `{"status":"ok"}`. This checks that the web process answers requests. The chat, database and sandbox integration are separate milestones.
+Start with a public URL ending in `/health` that returns `{"status":"ok"}`. This checks that the web process answers requests. For an existing deployment, see [customer chat](#7-customer-chat) below.
 
 ## 1. Connect GitHub
 
@@ -43,7 +43,7 @@ Expected output
 {"status":"ok"}
 ```
 
-Open the same URL ending in `/health` in a browser too. A 404 at the bare homepage is expected while the app has no homepage. If the service fails to start, check the first error in the logs, the blank root directory and the exact start command. If Render reports a failed [health check](https://render.com/docs/health-checks), verify the path is `/health`.
+Open the same URL ending in `/health` in a browser too. The bare homepage should show the chat after the Day 2 changes are deployed. If the service fails to start, check the first error in the logs, the blank root directory and the exact start command. If Render reports a failed [health check](https://render.com/docs/health-checks), verify the path is `/health`.
 
 ## 3. Monitor the public URL
 
@@ -100,4 +100,44 @@ When either polling or evaluation is enabled, the same web process starts a time
 
 Pilot timing is measured from the opening message. At 30 minutes the worker saves one reminder in the web chat history. At 60 minutes it marks an unanswered case for human review and pauses the bot. A restart after both times skips the late reminder. Render sleep can delay processing until the app wakes. A reply cancels both silence deadlines. STOP cancels contact across shipments for that customer in the same account.
 
-An explicit request for a person goes to the desk. Two consecutive general clarification attempts also trigger handoff. Address details and numeric date answers use their own validation. The handoff state queues a case for review. A desk operator still needs to take ownership. The public chat and desk screens are separate milestones. Neither the timer nor handoff sends a real WhatsApp message.
+An explicit request for a person goes to the desk. Two consecutive general clarification attempts also trigger handoff. Address details and numeric date answers use their own validation. The handoff state queues a case for review. A desk operator still needs to take ownership. Neither the timer nor handoff sends a real WhatsApp message.
+
+## 7. Customer chat
+
+Run one web process. The app uses the existing Neon schema. No extra package or database migration is required. From the repository root in Windows PowerShell, enable the local DNS workaround if needed and start a local demo with Gemini.
+
+```powershell
+$env:NEON_GOOGLE_DNS="1"
+$env:POLLING_ENABLED="0"
+$env:EVAL_ENABLED="0"
+$env:GEMINI_ENABLED="1"
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Open [the local chat](http://127.0.0.1:8000/). The chat preview uses no database. Sending the first message creates an isolated demo in Neon. Use fictional details only. Demo data uses a separate account per session and remains in the database after the session expires. Exclude demo accounts from real metrics. Demo shipments simulate verification during the request. They have no external courier or payment connection. For a pincode correction, try `12345`, then `111111` (simulated unavailable), then `600001`. Confirm once. Choose **New demo** to start a different fictional parcel.
+
+For Render, deploy the tested branch and check these settings privately. Keep the local Google DNS workaround off on Render.
+
+| Setting | Use |
+|---|---|
+| `DATABASE_URL` | Existing Neon database with the six tables. Needed to send messages. |
+| `TMS_API_KEY` | Configured sandbox tenant for imports and private links. Never send this to the browser. |
+| `GEMINI_ENABLED=1`, `GEMINI_API_KEY` | Optional approved timing questions on the verified free project. Remove the flag to run rules only. |
+| `EVAL_ENABLED=1` | Enable the two judge endpoints. They use the judge's own key. |
+| `POLLING_ENABLED=1` | Enable imports, reminder recovery and pending STOP recovery for the configured tenant. |
+| `CHAT_WORKERS=1` | Only needed to run reminder and STOP recovery without polling. Recovery can send a previously saved opt-out to the sandbox. Run one worker process per database. |
+
+The customer page reads history on open, on manual refresh, on returning to an active tab and when a known reminder or handoff is due. It does not poll the database continuously. The tab keeps a temporary session token. Raw message bubbles are kept in page memory only. After reload, sensitive details are hidden except for the active address proposal that needs review.
+
+### Private sandbox chats
+
+For a shipment already imported by the poller, open a second PowerShell window in the repository. Run `.\.venv\Scripts\python.exe open_chat.py --google-dns` and enter the sandbox tracking number at the hidden prompt. Add `--hosted` only once the new version is live on the configured Render site. Both servers must use the same database and sandbox key. The launcher opens a private browser tab. It does not send the link to anyone.
+
+The link grants access to a single case for 24 hours. Anyone holding it can act for that parcel. Keep it out of screenshots and tickets. The browser removes the fragment after reading it. A first open verifies a new imported report against the sandbox before starting its timer. Private replies **can change the sandbox**, including on STOP. Use the public demo for practice.
+
+### Verify after deployment
+
+1. Check [health](https://dellivery-ndr-agent-xta7.onrender.com/health) for `{"status":"ok"}` and [the homepage](https://dellivery-ndr-agent-xta7.onrender.com/) for the demo.
+2. Choose a language and a scenario. Use the quick replies to select a valid day and slot. Check that the chat asks for confirmation before showing a verified change.
+3. Start a new demo. Send `Could you come later?`, then `STOP`. Refresh and check for one acknowledgement and a disabled composer. A local fallback is possible if Gemini is unavailable.
+4. Keep `/health` as the uptime monitor. It never starts a demo or contacts Neon, Gemini or the TMS.
