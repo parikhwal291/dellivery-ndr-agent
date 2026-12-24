@@ -67,9 +67,12 @@
         <div id="case-content" hidden>
           <div class="thread" id="messages" aria-label="Conversation messages"></div>
           <form id="reply" hidden>
-            <label>Desk reply<select id="template"><option value="reviewing">We’re reviewing your case</option>
+            <label>Reply type<select id="template"><option value="">Write a reply</option>
+              <option value="reviewing">We’re reviewing your case</option>
               <option value="details">Ask what to check</option>
             </select></label>
+            <label id="reply-field">Message<textarea id="reply-text" rows="3" maxlength="2000" required
+              placeholder="Write your delivery update"></textarea></label>
             <button type="submit">Send reply</button>
           </form>
           <details open class="timeline">

@@ -140,8 +140,8 @@ def preview(reason: str, language: str):
 def snapshot(chat, cid):
     with chat.db.transaction():
         case = chat.get(cid, lock=True)
-        history = chat.history(cid)
-    items = [{"id": str(m.id), "sender": m.sender, "text": m.masked_text,
+        history = chat.history(cid, show_operator=True)
+    items = [{"id": str(m.id), "sender": m.sender, "text": m.operator_text or m.masked_text,
               "time": m.created_at.isoformat()} for m in history]
     lang = case.language or "en"
     draft = case.draft

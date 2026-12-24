@@ -68,6 +68,10 @@ def upgrade_private_transcripts(db: psycopg.Connection) -> None:
             ALTER TABLE ndr.messages ADD COLUMN IF NOT EXISTS raw_text text
             CONSTRAINT messages_raw_text_customer_only CHECK (raw_text IS NULL OR sender = 'customer')
         """)
+        db.execute("""
+            ALTER TABLE ndr.messages ADD COLUMN IF NOT EXISTS operator_text text
+            CHECK (operator_text IS NULL OR sender = 'operator')
+        """)
 
 
 def main() -> None:

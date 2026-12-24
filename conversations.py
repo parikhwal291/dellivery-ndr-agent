@@ -44,6 +44,7 @@ class Message:
     kind: str
     masked_text: str
     created_at: datetime
+    operator_text: str | None = field(default=None, repr=False)
 
 
 class Conversations:
@@ -69,13 +70,14 @@ class Conversations:
             raise LookupError("Unknown conversation.")
         return case
 
-    def history(self, conversation_id: UUID) -> list[Message]:
+    def history(self, conversation_id: UUID, *, show_operator: bool = False) -> list[Message]:
         with self.db.cursor(row_factory=class_row(Message)) as cursor:
             return cursor.execute("""
-                SELECT m.id, m.sender, m.kind, m.masked_text, m.created_at
+                SELECT m.id, m.sender, m.kind, m.masked_text, m.created_at,
+                    CASE WHEN %s AND m.sender='operator' THEN m.operator_text END AS operator_text
                 FROM ndr.messages m JOIN ndr.conversations c ON c.id = m.conversation_id
                 WHERE c.account_ref = %s AND c.id = %s ORDER BY m.id
-            """, (self.account, conversation_id)).fetchall()
+            """, (show_operator, self.account, conversation_id)).fetchall()
 
     def _event(self, conversation_id, code):
         self.db.execute("""
@@ -201,9 +203,11 @@ class Conversations:
             self._event(case.id, "agent_asked")
             return True
 
-    def record_outreach(self, conversation_id: UUID, *, sender: str, masked_text: str) -> bool:
+    def record_outreach(self, conversation_id: UUID, *, sender: str, masked_text: str,
+                        operator_text: str | None = None) -> bool:
         """Final check for a desk reply or a due reminder, under the same lock as STOP."""
-        if sender not in ("operator", "agent") or not masked_text.strip():
+        if (sender not in ("operator", "agent") or not masked_text.strip()
+                or (operator_text is not None and sender != "operator")):
             raise ValueError("Invalid outreach.")
         with self.db.transaction():
             case = self.get(conversation_id, lock=True)
@@ -225,9 +229,9 @@ class Conversations:
                     return False
                 kind = "reminder"
             sent = self.db.execute("""
-                INSERT INTO ndr.messages (conversation_id, sender, kind, masked_text)
-                VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id
-            """, (case.id, sender, kind, masked_text)).fetchone()
+                INSERT INTO ndr.messages (conversation_id, sender, kind, masked_text, operator_text)
+                VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING id
+            """, (case.id, sender, kind, masked_text, operator_text)).fetchone()
             if sent:
                 if sender == "operator" and case.contacted_at is None:
                     self.db.execute("UPDATE ndr.conversations SET contacted_at = now() WHERE id = %s", (case.id,))

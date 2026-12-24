@@ -58,6 +58,7 @@ function view(active) {
     selected = null;
     selectedCase = null;
     page = 1;
+    el("reply-text").value = "";
     for (const id of ["cases", "metrics", "messages", "events"]) el(id).replaceChildren();
     drawCase(null);
   }
@@ -89,6 +90,7 @@ function drawList(data) {
     button.addEventListener("click", () => {
       if (mutating) return;
       selected = item.id;
+      el("reply-text").value = "";
       drawCase(null);
       refresh();
     });
@@ -119,6 +121,7 @@ function drawCase(data) {
   el("copy").hidden = !data?.chat_path;
   el("owned").hidden = !(data?.active && data.owned);
   el("reply").hidden = !(data?.active && data.owned);
+  if (data && el("reply").hidden) el("reply-text").value = "";
   el("case-content").hidden = !data;
   if (!data) return;
   el("messages").replaceChildren(...data.messages.map(message => {
@@ -212,12 +215,25 @@ function sendAction(button, verb, body) {
   return mutate(button, async () => {
     await api("cases/" + target + "/" + verb, {method: "POST", body});
     sent = true;
-  }).then(() => { if (sent) refresh(); });
+  }).then(() => {
+    if (sent) refresh();
+    return sent;
+  });
 }
 el("takeover").addEventListener("click", event => sendAction(event.currentTarget, "takeover"));
-el("reply").addEventListener("submit", event => {
+el("template").addEventListener("change", () => {
+  const writing = el("template").value === "";
+  el("reply-field").hidden = !writing;
+  el("reply-text").required = writing;
+});
+el("reply").addEventListener("submit", async event => {
   event.preventDefault();
-  sendAction(event.submitter, "reply", {template: el("template").value});
+  const template = el("template").value;
+  const field = el("reply-text");
+  const message = field.value;
+  if (await sendAction(event.submitter, "reply", template ? {template} : {text: message})) {
+    if (!template && field.value === message) field.value = "";
+  }
 });
 el("copy").addEventListener("click", async () => {
   try {

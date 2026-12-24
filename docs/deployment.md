@@ -59,7 +59,7 @@ Before deploying the transcript code to Render, run this from the project folder
 .\.venv\Scripts\python.exe setup_database.py --google-dns --upgrade-private-transcripts
 ```
 
-Expect `OK: Private transcript storage is ready.` The migration adds an optional column to the messages table. Existing messages keep their masked history and have no original text to recover. Running the command again is safe. A fresh setup already includes the column.
+Expect `OK: Private transcript storage is ready.` The migration makes both the customer original and typed operator reply columns available. Existing message history stays intact. Older customer messages have no original text to recover. Running the command again is safe. A fresh setup already includes both columns.
 
 Accepted customer replies from private chats and judge sessions keep their original text in Neon. The public demo stores masked history. There is no HTTP route exposing the originals at this step. Customer history reads the masked column, and the private address confirmation still shows the proposed address for the customer to approve. Use fictional data for the hackathon.
 
@@ -179,7 +179,9 @@ Set a long, unique `DESK_PASSWORD` in Render's **Environment** settings and depl
 
 The pilot uses one shared desk identity. Sign-in lasts four hours or until the app restarts. The browser gets an HTTP-only session cookie, so JavaScript cannot read it. Sign out on shared computers. Repeated failed sign-ins pause login for up to a minute.
 
-Filter cases by status, reason and time window. Each case shows the conversation and the shipment timeline across attempts. The private chat link expires in 24 hours. Send it only to the intended recipient. Takeover cancels reminders and clears unconfirmed proposals. An outstanding TMS write stays visible for review. The desk can send one of two translated replies after taking over. Customers can refresh their chat to read it. STOP blocks all desk replies.
+Filter cases by status, reason and time window. Each case shows the conversation and the shipment timeline across attempts. The private chat link expires in 24 hours. Send it only to the intended recipient. Takeover cancels reminders and clears unconfirmed proposals. An outstanding TMS write stays visible for review. After takeover, type a delivery reply or choose one of two translated replies. Customers can refresh their chat to read it. STOP blocks all desk replies.
+
+The typed reply goes to the authorized case history and the customer's private chat. Ordinary history and the timeline carry a placeholder or event code. Application logs contain no reply text. The filter rejects recognized refund, discount and free-delivery wording, including some statements that deny those offers. It is a keyword guard in the four supported languages. Use the desk for delivery updates and refer payment questions to the seller.
 
 The metrics count distinct shipments with attempts in the selected window, across all statuses and reasons. Contacted means the app saved an opening or a desk reply. Replied means it saved a customer response. Resolved means the TMS confirmed an action such as a reattempt or return. Provisional rescue uses verified delivery changes and excludes any shipment whose latest verified action was a return. Median resolution time runs from failed attempt to verified action. A provisional rescue does not establish delivery.
 

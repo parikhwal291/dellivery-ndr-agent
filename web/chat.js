@@ -84,7 +84,7 @@ function render() {
       thread.append(node("div","date",day === new Date().toLocaleDateString() ? w[10] : day));
       previousDay = day;
     }
-    const shown = local.get(m.id) ?? (m.text.startsWith("[") ? w[12] : m.text);
+    const shown = local.get(m.id) ?? (m.sender !== "operator" && m.text.startsWith("[") ? w[12] : m.text);
     const bubble = node("div", "bubble" + (m.sender === "customer" ? " mine" : ""), shown);
     const time = node("time", "", date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}));
     time.dateTime = m.time;

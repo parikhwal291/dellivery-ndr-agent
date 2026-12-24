@@ -4,17 +4,19 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import hmac
 import os
+import re
 import secrets
 from threading import Lock
 from time import monotonic
 from typing import Literal
+import unicodedata
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from psycopg import Error
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from conversations import Conversations
 from customer_chat import WEB, private_token
@@ -42,6 +44,23 @@ REPLIES = {
     },
 }
 CaseState = Literal["all", "new", "waiting", "confirming", "pending", "handoff", "resolved", "closed", "blocked"]
+# The desk handles delivery. Block financial wording even if it could be a denial.
+_FINANCIAL_WORDING = re.compile(
+    r"\b(?:re[\W_]*fund\w*|dis[\W_]*count\w*|reimburse\w*|cash[\W_]*back|rebates?|vouchers?|coupons?|"
+    r"money\W+back|return\W+(?:your|the)\W+(?:money|payment|amount)|"
+    r"(?:paise|paisa|rupay[ea])\W+(?:wapas|vaapas|wapis|vapas)|"
+    r"free\W+(?:delivery|shipping)|(?:delivery|shipping)\W+(?:(?:is|will\W+be)\W+)?free|"
+    r"no\W+(?:charge|delivery\W+fee)|waiv\w*)\b|"
+    r"\d+\s*(?:%|percent)\s*(?:off|कम|தள்ளுபடி)|"
+    r"रिफ[ं़]?ड|रीफंड|डिस्काउंट|छूट|पैस[ेा]\s+वापस|राशि\s+वापस|मुफ़?्त|"
+    r"ரீ?ஃ?பண்ட்|தள்ளுபடி|சலுகை|இலவச|பண(?:ம்|த்தைத்?)\s+திருப்பி"
+)
+
+
+def financial_wording(text: str) -> bool:
+    text = unicodedata.normalize("NFKC", text).casefold()
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return bool(_FINANCIAL_WORDING.search(text))
 
 
 class DeskSessions:
@@ -84,7 +103,20 @@ class Login(BaseModel):
 
 
 class Reply(BaseModel):
-    template: Literal["reviewing", "details"]
+    model_config = ConfigDict(extra="forbid")
+    template: Literal["reviewing", "details"] | None = None
+    text: SecretStr | None = Field(default=None, min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def exactly_one_reply(self):
+        if (self.template is None) == (self.text is None):
+            raise ValueError("Choose one reply.")
+        if self.text is not None:
+            text = self.text.get_secret_value()
+            if not text.strip() or "\x00" in text:
+                raise ValueError("Invalid reply.")
+            text.encode("utf-8")
+        return self
 
 
 def same_site_request(request: Request):
@@ -222,7 +254,7 @@ def detail(cid: UUID, desk=Depends(desk_db)):
             WHERE account_ref=%s AND id=%s
         """, (chat.account, cid)).fetchone()
         messages = rows.execute("""
-            SELECT m.sender, m.created_at, COALESCE(m.raw_text, m.masked_text) AS text
+            SELECT m.sender, m.created_at, COALESCE(m.operator_text, m.raw_text, m.masked_text) AS text
             FROM ndr.messages m JOIN ndr.conversations c ON c.id=m.conversation_id
             WHERE c.account_ref=%s AND c.id=%s ORDER BY m.id
         """, (chat.account, cid)).fetchall()
@@ -262,7 +294,10 @@ def takeover(cid: UUID, request: Request, desk=Depends(desk_db)):
 def desk_reply(cid: UUID, body: Reply, desk=Depends(desk_db)):
     chat, _ = desk
     case = find(chat, cid)
-    text = REPLIES[body.template][case.language or "en"]
-    if not chat.record_outreach(cid, sender="operator", masked_text=text):
+    operator_text = body.text.get_secret_value() if body.text is not None else None
+    if operator_text is not None and financial_wording(operator_text):
+        raise HTTPException(422, "Keep replies about delivery. Payment offers and refunds are handled by the seller.")
+    masked = REPLIES[body.template][case.language or "en"] if body.template else "[DESK REPLY]"
+    if not chat.record_outreach(cid, sender="operator", masked_text=masked, operator_text=operator_text):
         raise HTTPException(409, "Take over an active case before sending a reply.")
     return {"sent": True}

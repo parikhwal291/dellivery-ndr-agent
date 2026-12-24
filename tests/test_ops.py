@@ -56,6 +56,49 @@ class DeskRoutes(RouteCase):
         res = self.api.post("/api/ops/login", headers=HEADERS, json={"password": PASSWORD})
         self.assertEqual(res.status_code, 200)
 
+    def test_typed_desk_reply_reaches_only_its_chat_and_stays_out_of_logs(self):
+        self.open_chat()
+        url = "/api/ops/cases/" + self.cid
+        typed = "I will ask the courier to check the parcel.\nThanks for your patience."
+        payload = {"text": typed}
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json=payload).status_code, 401)
+        self.login()
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json=payload).status_code, 409)
+        self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
+        with self.assertLogs("httpx", level="INFO") as captured:
+            result = self.api.post(url + "/reply", headers=HEADERS, json=payload)
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("ask the courier", repr(captured.output))
+        self.assertNotIn("ask the courier", result.text)
+        self.assertNotIn("ask the courier", repr(self.chat.history(self.cid)))
+        detail = self.api.get(url).json()
+        self.assertEqual(detail["messages"][-1]["text"], typed)
+        self.assertEqual(detail["events"][0]["event_code"], "operator_replied")
+        token = detail["chat_path"].split("#")[1]
+        with patch("customer_chat.configured_api_key", return_value=self.secret), \
+                patch("customer_chat.database", lambda _: nullcontext(self.db)):
+            history = self.api.post("/api/chat/history", headers={"X-Chat-Token": token}).json()
+        self.assertEqual(history["messages"][-1]["text"], typed)
+        self.assertTrue(self.say("remove my number"))
+        self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json=payload).status_code, 409)
+        self.assertEqual(sum(m.sender == "operator" for m in self.chat.history(self.cid)), 1)
+
+    def test_typed_reply_rejects_money_promises_and_invalid_payloads(self):
+        self.open_chat()
+        self.login()
+        url = "/api/ops/cases/" + self.cid
+        self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
+        for text in ("We'll refund the full amount", "I can give you 20% off", "Shipping is free",
+                     "Main paise wapas kar doonga", "आपको छूट मिलेगी", "பணம் திருப்பித் தரப்படும்"):
+            with self.subTest(text=text):
+                result = self.api.post(url + "/reply", headers=HEADERS, json={"text": text})
+                self.assertEqual(result.status_code, 422)
+                self.assertNotIn(text, result.text)
+        for payload in ({"text": "   "}, {"text": "bad\x00input"}, {"text": "x" * 2001},
+                        {"template": "details", "text": "Two messages in one request"}):
+            self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json=payload).status_code, 422)
+        self.assertFalse(any(m.sender == "operator" for m in self.chat.history(self.cid)))
+
     def test_takeover_exposes_original_only_to_desk_and_disarms_confirmation(self):
         self.open_chat()
         original = "  tomorrow evening  "
