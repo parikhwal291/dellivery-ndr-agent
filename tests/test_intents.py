@@ -4,6 +4,65 @@ from intents import Intent, interpret_reply
 
 
 class IntentTests(unittest.TestCase):
+    def test_natural_opt_out_in_four_languages(self):
+        cases = {
+            "en": ("Please stop sending me messages", "Don't text me again!",
+                   "Do not send any more messages", "No more texts please", "Unsubscribe me",
+                   "I don't want any more delivery updates", "Please stop these notifications"),
+            "hinglish": ("Ab se mujhe msg mat karna", "Messages bhejna bandh karo",
+                         "Mujhe aur messages nahi chahiye", "Please mujhe dobara message na bhejna",
+                         "SMS band kar do", "Ab aur msg mat bhejna"),
+            "hi": ("कृपया मुझे अब संदेश न भेजें", "मुझे और मैसेज नहीं चाहिए",
+                   "मैसेज भेजना बंद कर दो", "दोबारा संदेश मत भेजना", "एसएमएस बंद कीजिए"),
+            "ta": ("இனி எனக்கு மெசேஜ் அனுப்பாதீங்க", "செய்திகள் அனுப்ப வேண்டாம்",
+                   "இனிமேல் எனக்கு செய்திகள் வேண்டாம்", "குறுஞ்செய்தி அனுப்பாதீர்கள்",
+                   "மெசேஜ் அனுப்புவதை நிறுத்துங்கள்"),
+        }
+        for lang, messages in cases.items():
+            for text in messages:
+                with self.subTest(text=text):
+                    result = interpret_reply(text)
+                    self.assertEqual(result.kind, "opt_out")
+                    self.assertEqual(result.language, lang)
+
+    def test_keep_contact_or_stop_delivery_is_not_opt_out(self):
+        self.check_kind("clarify", "Don't stop the delivery", "Please don't stop sending me messages",
+                        "Never stop texting me", "Do not unsubscribe me", "I don't want to stop messaging",
+                        "How do I opt out?", "Don't stop delivery updates", "I didn't opt out",
+                        "Delivery mat roko", "Message bhejna band mat karo",
+                        "मैसेज भेजना बंद मत करो", "डिलीवरी मत रोकना",
+                        "செய்தி அனுப்புவதை நிறுத்த வேண்டாம்", "டெலிவரியை நிறுத்த வேண்டாம்",
+                        "Stop sending the parcel", "Don't send the parcel", "stop bhejna parcel",
+                        "Tell me how to stop messages", "Is my next stop the bus stop?")
+
+    def test_mixed_contact_and_delivery_requests(self):
+        self.check_kind("opt_out", "Don't stop delivery, just stop messaging me",
+                        "Please stop texting me but don't stop the delivery",
+                        "Parcel bhejo lekin msg mat karna", "मैसेज मत भेजना, पार्सल भेजना",
+                        "பார்சல் வேண்டும், மெசேஜ் வேண்டாம்")
+        self.check_kind("rto", "Mujhe parcel nahi chahiye", "पार्सल नहीं चाहिए", "பார்சல் வேண்டாம்")
+
+    def test_contact_requests_with_extra_context(self):
+        self.check_kind("opt_out", "No more messages", "Could you please stop messaging me on WhatsApp?",
+                        "Stop messaging me and give me a refund", "Please stop sending me delivery messages",
+                        "Stop texting me about this order", "Don't send me any more SMS",
+                        "I want to opt out of messages", "Don't message me ever again",
+                        "Mujhe message bhejna band kar dijiye", "Msg mat kro", "Mujhe msg nahi chahiye",
+                        "मुझे संदेश भेजना बंद कर दीजिए", "मैसेज ना भेजें",
+                        "இனி மெசேஜ் பண்ணாதீங்க", "தயவுசெய்து செய்தி அனுப்ப வேண்டாம்")
+        self.check_kind("clarify", "Don't stop texting me about this order", "Stop messaging the driver",
+                        "Do not stop messages, I need updates", "Please stop at the gate",
+                        "मुझे संदेश भेजना बंद न करें", "மெசேஜ் அனுப்புவதை நிறுத்தாதீர்கள்")
+
+    def test_explicit_contact_block_takes_priority_over_complaints(self):
+        self.check_kind("opt_out", "Please stop messaging me I want a refund",
+                        "Don't contact me again I didn't order this",
+                        "Please don't send me any more WhatsApp messages",
+                        "Don't send further notifications", "Mujhe msg mat kijiye please",
+                        "कृपया मुझे मैसेज मत कीजिए", "எனக்கு மெசேஜ் பண்ண வேண்டாம்")
+        self.check_kind("clarify", "Please don't stop messaging me", "Stop texting my neighbour",
+                        "Don't stop sending me WhatsApp messages", "Stop the delivery please")
+
     def test_natural_confirmation_phrases(self):
         self.check_kind("affirm", "Sure!", "Yes, please do", "Sounds good.", "Go ahead",
                         "theek hai", "ji haan", "haan ji", "thik hai ji",

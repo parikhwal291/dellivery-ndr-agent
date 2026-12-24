@@ -12,7 +12,7 @@ import httpx
 from database import connect_database
 from main import app
 from opt_out import ACK, OptOuts, RetryQueue
-from tests.sandbox_case import SandboxCase
+from tests.sandbox_case import RouteCase, SandboxCase
 from reattempts import BookingConflict, Reattempts
 from tms_client import IST, TMSClient
 
@@ -29,6 +29,29 @@ class QueueTests(unittest.TestCase):
         with patch.dict(os.environ, EVAL_ENABLED="0", POLLING_ENABLED="0"):
             with TestClient(app) as api:
                 self.assertEqual(api.post("/api/eval/conversations", json={}).status_code, 404)
+
+
+class NaturalStopTests(RouteCase):
+    def test_natural_stop_during_return_proposal_blocks_once(self):
+        self.open_chat()
+        self.say("return it")
+        self.assertEqual(self.chat.get(self.cid).state, "confirming")
+        self.lose = True
+        self.assertEqual(self.say("Mujhe aur messages nahi chahiye"), ACK["hinglish"])
+        self.assertTrue(self.chat.get(self.cid).blocked)
+        self.assertIsNone(self.say("yes"))
+        self.assertIsNone(self.say("STOP"))
+        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(sum(m.kind == "stop_ack" for m in self.chat.history(self.cid)), 1)
+
+    def test_negated_stop_keeps_contact_open(self):
+        self.open_chat()
+        self.assertTrue(self.say("Please don't stop the delivery"))
+        self.assertFalse(self.chat.get(self.cid).blocked)
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.say("இனி எனக்கு மெசேஜ் அனுப்பாதீங்க"), ACK["ta"])
+        self.assertIsNone(self.say("மீண்டும் அனுப்புங்கள்"))
+        self.assertEqual(len(self.posts), 1)
 
 
 class StopTests(SandboxCase):

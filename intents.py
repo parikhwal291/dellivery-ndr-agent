@@ -53,8 +53,37 @@ REFUSALS = (
 )
 # Match whole phrases separated by whitespace, including words with Indian vowel marks.
 REFUSAL_PATTERN = re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, REFUSALS)) + r")(?!\S)")
-STOP_MESSAGE_PATTERN = re.compile(
-    r"(?<!\S)(?:(?:message|msg) mat (?:karo|bhejo)|(?:मैसेज|संदेश) मत (?:करो|भेजो))(?!\S)"
+# Match the object of the request. A bare reference to stopping a parcel,
+# a driver or a delivery is not permission to block customer contact.
+_CONTACT = r"(?:(?:delivery|order|whatsapp) )?(?:messages?|msgs?|texts?|sms|notifications?|updates?)"
+_EN_STOP = re.compile(
+    r"(?:(?:can|could|would) you |i (?:want|would like) to |id like to )?"
+    r"(?:(?:please|kindly|just) ){0,2}(?:"
+    # A direct command about contacting me still applies with a complaint appended.
+    r"stop (?:messaging|texting|contacting)(?: me(?: .*)?)?|"
+    rf"stop (?:sending (?:me )?)?(?:(?:these|all|your) )?{_CONTACT}|"
+    r"(?:dont|do not|never) (?:message|text|contact|msg) me(?: .*)?|"
+    rf"(?:dont|do not|never) send (?:me )?(?:any )?(?:(?:more|further) )?{_CONTACT}|"
+    rf"(?:no more |i (?:dont|do not) want (?:any )?(?:more )?){_CONTACT}|"
+    rf"opt out(?: of (?:these )?{_CONTACT})?|unsubscribe(?: me)?)"
+    r"(?: (?:ever again|again|anymore|any more|from now on|please|thanks|now|"
+    r"on whatsapp|about (?:this|my|the) (?:order|delivery|parcel))){0,3}"
+)
+_HINGLISH_STOP = re.compile(
+    rf"(?<!\S){_CONTACT} (?:"
+    r"(?:mat|na) (?:karna|karo|kro|kijiye|bhejo|bhejna|bhejiye)|"
+    r"(?:(?:bhejna|karna) )?bandh? (?:karo|kro|kar do|kar dijiye|kijiye)|"
+    r"(?:nahi|nahin) chahiye)(?!\S)"
+)
+_HINDI_STOP = re.compile(
+    r"(?<!\S)(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|नोटिफिकेशन) (?:"
+    r"(?:मत|न|ना) (?:करो|करना|करें|कीजिए|भेजो|भेजना|भेजें|भेजिए)|"
+    r"(?:(?:करना|भेजना) )?बंद (?:करो|करें|कर दो|कर दीजिए|कीजिए)|नहीं चाहिए)(?!\S)"
+)
+_TAMIL_STOP = re.compile(
+    r"(?<!\S)(?:மெசேஜ்|மெசேஜ்கள்|மேசேஜ்|செய்தி|செய்திகள்|குறுஞ்செய்தி|குறுஞ்செய்திகள்|எஸ்எம்எஸ்) "
+    r"(?:அனுப்பாதீர்கள்|அனுப்பாதீங்க|அனுப்பாதே|பண்ணாதீங்க|(?:(?:அனுப்ப|பண்ண) )?வேண்டாம்|"
+    r"(?:அனுப்புவதை )?நிறுத்துங்கள்)(?!\S)"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று", "இன்றே"),
@@ -141,6 +170,25 @@ def repeat_proposal(text: str) -> bool:
                     "தவறு", "மாற்றவும்", "காத்திருங்கள்")
 
 
+def _opt_out(text: str, words: str) -> Intent | None:
+    if words in {"stop", "stop please", "please stop", "stop stop", "unsubscribe"}:
+        return Intent("opt_out")
+    # Keep negation local to each instruction, e.g. "don't stop delivery,
+    # just stop texting me". Test English commands from the start of the
+    # clause so "don't stop texting" and "how do I opt out?" cannot match.
+    for part in re.split(r"[,;.!?।\n]+|\s+(?:and|but|lekin|लेकिन|ஆனால்)\s+", text, flags=re.I):
+        clause = _clean(part)
+        if _EN_STOP.fullmatch(clause):
+            return Intent("opt_out", "en")
+        if _HINGLISH_STOP.search(clause) or clause in {"stop bhejna", "stop bhejna band karo"}:
+            return Intent("opt_out", "hinglish")
+        if _HINDI_STOP.search(clause):
+            return Intent("opt_out", "hi")
+        if _TAMIL_STOP.search(clause):
+            return Intent("opt_out", "ta")
+    return None
+
+
 def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
     """Classify a message without saving its text, contacting a model or calling the TMS."""
     words = _clean(text)
@@ -151,17 +199,9 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
     def has(*phrases: str) -> bool:
         return _has(words, *phrases)
 
-    # STOP must be a command. A bus stop or "stop wasting my time" isn't one.
-    stop_request = has("stop messaging", "stop texting", "stop contacting", "stop sending messages",
-                       "stop messages", "dont message me", "do not message me", "stop bhejna",
-                       "dont contact me", "do not contact me", "no more messages", "opt out",
-                       "message bhejna band karo",
-                       "संदेश भेजना बंद करें", "செய்தி அனுப்பாதீர்கள்", "மெசேஜ் அனுப்ப வேண்டாம்")
-    stop_request = stop_request or STOP_MESSAGE_PATTERN.search(words) is not None
-    if (words in {"stop", "stop please", "please stop", "unsubscribe", "stop stop"}
-            or (stop_request and not has("dont stop", "do not stop", "never stop",
-                                         "dont opt out", "do not opt out", "dont want to opt out"))):
-        return Intent("opt_out", language)
+    stop = _opt_out(text, words)
+    if stop:
+        return stop
     if has("idiot", "idiots", "go to hell", "stop wasting my time", "useless", "pagal",
            "bekaar", "बेकार", "बेवकूफ", "பயனற்றவர்கள்", "முட்டாள்"):
         return Intent("close_politely", language)
