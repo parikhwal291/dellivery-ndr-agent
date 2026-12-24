@@ -165,6 +165,14 @@ The link grants access to a single case for 24 hours. Anyone holding it can act 
 3. Start a new demo. Send `Could you come later?`, then `STOP`. Refresh and check for one acknowledgement and a disabled composer. A local fallback is possible if Gemini is unavailable.
 4. Keep `/health` as the uptime monitor. It never starts a demo or contacts Neon, Gemini or the TMS.
 
+### Gemini timing suggestions
+
+The adapter asks Gemini 3.5 Flash-Lite for intent, date and slot in JSON. Clear messages go through the local rules. For an unclear timing request, the privacy filter can reconstruct a signal such as `DAY 26 AT 18:00` from a reviewed phrase. It sends the offered dates as context. It keeps names, tracking numbers, pincodes, house numbers and original messages local. Mixed or unfamiliar wording and address conversations stay local too.
+
+The app checks the proposal against the signal and the IST delivery window. For these approximate clock requests, the pilot uses morning for 06:00–11:00, afternoon for 12:00–16:00 and evening for 17:00–21:00. The customer confirms the resulting broad slot in a separate message. Outside those hours or on an invalid model reply, the app asks a timing question or hands off. These ranges are pilot assumptions and do not represent a promised arrival hour.
+
+Google can use free-tier prompts and responses to improve its products, and human reviewers may inspect them. Keep private data out even with the request's `store: false` setting. Use fictional details for demos, and keep the provider disabled if the data-handling terms are unsuitable. [Gemini API terms](https://aistudio.google.com/docs/terms#unpaid-services). The response format follows the [official structured output guide](https://aistudio.google.com/docs/structured-output).
+
 ## Sign in to the operations desk
 
 Set a long, unique `DESK_PASSWORD` in Render's **Environment** settings and deploy. Use a password manager to generate and store it. The desk requires at least 24 characters and uses the configured `TMS_API_KEY` to show only that sandbox account. The transcript migration above must already be applied. Open `/ops` on the same service.

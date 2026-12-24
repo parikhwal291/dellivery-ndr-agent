@@ -92,7 +92,7 @@ def _read_date(value: str, today: date) -> date | None:
 
 
 def schedule_step(case: "Conversation", text: str, *, received_at: datetime,
-                  expected_version: int | None = None) -> ScheduleStep | None:
+                  expected_version: int | None = None, language: str | None = None) -> ScheduleStep | None:
     """None leaves the turn to another flow. Only confirmed_version can authorise booking."""
     if not case.agent_can_reply:
         return None
@@ -113,7 +113,7 @@ def schedule_step(case: "Conversation", text: str, *, received_at: datetime,
     if not explicit and intent.kind not in ("reattempt", "affirm", "deny", "clarify", "language"):
         return None
 
-    language = intent.language or case.language or "en"
+    language = language or intent.language or case.language or "en"
     previous = case.draft["body"] if active else {}
     day = date.fromisoformat(previous["date"]) if "date" in previous else None
     slot = previous.get("slot")

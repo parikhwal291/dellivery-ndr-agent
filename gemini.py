@@ -1,5 +1,7 @@
-"""Optional question selector. No access to shipments, chat history or tools."""
+"""Interpret reviewed timing signals. No access to shipments, history or tools."""
 from collections import deque
+from datetime import date
+import json
 from pathlib import Path
 import os
 from threading import Lock
@@ -7,19 +9,35 @@ from time import monotonic
 
 from dotenv import dotenv_values
 import httpx
-from privacy import approved_signal
+from openings import delivery_dates
+from privacy import approved_signal, clock_signal
 
 
 MODEL = "gemini-3.5-flash-lite"
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 PROMPT = (
-    "Select the most helpful delivery clarification. Return exactly one label. "
+    "Select a delivery timing intent and return JSON with intent, date and slot. "
     "DATE for any named weekday (e.g. next friday) or NEXT_WEEK. "
-    "LATER for a request to arrive later in the day. AFTER_LUNCH for afternoon "
-    "or evening after a meal. "
+    "LATER for a later arrival. AFTER_LUNCH for after a meal. "
     "OTHER_DAY asks for an alternative when a day is refused. "
-    "Use UNSURE if unclear. Customer timing signal: "
+    "PROPOSE for a DAY n AT hh:00 only when that day is among the offered dates. "
+    "Convert hours 06–11 to morning, 12–16 to afternoon, 17–21 to evening. "
+    "Use UNSURE when ambiguous or outside those hours. Date (YYYY-MM-DD) and slot are null "
+    "unless intent is PROPOSE. "
 )
+RESPONSE_FORMAT = {
+    "type": "text", "mime_type": "application/json",
+    "schema": {
+        "type": "object",
+        "properties": {
+            "intent": {"type": "string", "enum": ["DATE", "LATER", "AFTER_LUNCH", "OTHER_DAY", "PROPOSE", "UNSURE"]},
+            "date": {"type": ["string", "null"]},
+            "slot": {"anyOf": [{"type": "string", "enum": ["morning", "afternoon", "evening"]}, {"type": "null"}]},
+        },
+        "required": ["intent", "date", "slot"],
+        "additionalProperties": False,
+    },
+}
 
 
 def compatible(signal, label):
@@ -29,6 +47,27 @@ def compatible(signal, label):
     if label == "OTHER_DAY":
         return any(word in signal.split() for word in ("mat", "मत", "வேண்டாம்"))
     return label in ("LATER", "AFTER_LUNCH") and signal.endswith(" " + label)
+
+
+def validated_timing(signal: str, result, today: date | None = None):
+    """Require exact keys, a supported interpretation and the customer's evidence."""
+    if not isinstance(result, dict) or set(result) != {"intent", "date", "slot"}:
+        return None
+    label = result["intent"]
+    if label != "PROPOSE":
+        if result["date"] is None and result["slot"] is None and compatible(signal, label):
+            return result
+        return None
+    clock = clock_signal(signal)
+    if clock is None or today is None:
+        return None
+    day, hour = clock
+    expected = next((candidate.isoformat() for candidate in delivery_dates(today) if candidate.day == day), None)
+    slot = ("morning" if 6 <= hour < 12 else "afternoon" if 12 <= hour < 17
+            else "evening" if 17 <= hour <= 21 else None)
+    if expected and slot and result["date"] == expected and result["slot"] == slot:
+        return result
+    return None
 
 
 class Budget:
@@ -61,15 +100,17 @@ class Gemini:
         self.transport = transport
         self.budget = budget or Budget()
 
-    def choose(self, signal):
+    def choose(self, signal, *, today=None):
         # Independently restrict the provider boundary to known, non-personal signals.
         if not self._key or not approved_signal(signal) or not self.budget.reserve():
             return None
         try:
+            dates = ", ".join(day.isoformat() for day in delivery_dates(today)) if today else ""
             with httpx.Client(timeout=5, transport=self.transport, follow_redirects=False) as client:
                 response = client.post(URL, headers={
                     "x-goog-api-key": self._key, "Api-Revision": "2026-05-20",
-                }, json={"model": MODEL, "input": PROMPT + signal, "store": False,
+                }, json={"model": MODEL, "input": f"{PROMPT}Offered dates: {dates}. Customer timing signal: {signal}",
+                         "store": False, "response_format": RESPONSE_FORMAT,
                          "generation_config": {"max_output_tokens": 256}})
             if response.status_code == 429:
                 delay = response.headers.get("Retry-After", "")
@@ -83,9 +124,8 @@ class Gemini:
             output, = [step for step in data["steps"] if step["type"] == "model_output"]
             part, = output["content"]
             if part["type"] == "text" and isinstance(part["text"], str):
-                label = part["text"].strip()
-                return label if compatible(signal, label) else None
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError):
+                return validated_timing(signal, json.loads(part["text"]), today)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, OverflowError, IndexError):
             return None
         return None
 

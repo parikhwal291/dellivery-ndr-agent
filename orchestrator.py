@@ -1,12 +1,14 @@
 """Shared chat decisions. The caller supplies the authenticated TMS client and database."""
 from address_flow import address_step, initial_address, save_address_turn
 from booking_flow import booking_result
+from gemini import validated_timing
 from intents import interpret_reply
 from payment_returns import choice_step, save_choice
 from poll_ndrs import save_reports
-from privacy import protect
+from privacy import clock_signal, protect
 from safety_flow import safety_kind, safety_reply
 from scheduling import is_date_reply
+from tms_client import IST
 
 
 HELP = {
@@ -66,19 +68,37 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
         kind = safety_kind(case, intent, text)
         if explicit_date and kind == "clarification":
             kind = None  # The calendar can resolve this without asking the model.
+        label = None
+        # Keep address replies, clear local decisions and pending writes away from the provider.
+        if (not explicit_date and intent.kind == "clarify"
+                and case.reason_code != "ADDRESS_ISSUE" and case.draft.get("kind") != "address"
+                and not (choice and choice.state == "confirming")
+                and ((kind == "clarification" and model is not None) or any(c.isdecimal() for c in text))):
+            awb, previous = chat.db.execute("""
+                SELECT awb, (SELECT event_code FROM ndr.timeline_events
+                    WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1)
+                FROM ndr.conversations c WHERE id=%s AND account_ref=%s
+            """, (cid, chat.account)).fetchone()
+            signal = protect(text, awb=awb).model_text
+            if signal:
+                numeric = clock_signal(signal) is not None
+                today = received_at.astimezone(IST).date() if numeric else None
+                if numeric:
+                    kind, label = "clarification", "DATE"
+                if model is not None and previous != "clarification":
+                    # No transaction or row lock while waiting for the provider.
+                    result = model.choose(signal, today=today) if numeric else model.choose(signal)
+                    result = validated_timing(signal, result, today)
+                    if result and result["intent"] == "PROPOSE":
+                        step = chat.schedule_turn(cid, text, received_at=received_at,
+                                                  expected_version=case.proposal_version, raw_text=raw_text,
+                                                  suggestion=f"{result['date']} {result['slot']}")
+                        # This model turn may only propose. A separate customer confirmation writes.
+                        return step.question if step else None
+                    if result:
+                        label = result["intent"]
         # A short "online" can answer the COD opening even when generic rules are unsure.
         if kind and not (kind == "clarification" and choice and choice.state == "confirming"):
-            label = None
-            if kind == "clarification" and model is not None:
-                awb, previous = chat.db.execute("""
-                    SELECT awb, (SELECT event_code FROM ndr.timeline_events
-                        WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1)
-                    FROM ndr.conversations c WHERE id=%s AND account_ref=%s
-                """, (cid, chat.account)).fetchone()
-                signal = protect(text, awb=awb).model_text
-                if signal and previous != "clarification":
-                    # No transaction or row lock while waiting for the provider.
-                    label = model.choose(signal)
             return safety_reply(chat, case, intent.language, kind, label=label, raw_text=raw_text)
 
         if choice is not None:

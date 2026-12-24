@@ -5,6 +5,30 @@ from uuid import uuid4
 import httpx
 
 from privacy import protect
+
+
+class NumericTimingPrivacyTests(unittest.TestCase):
+    def test_short_numbers_only_in_complete_timing_requests(self):
+        for text in ("Would you deliver on the 26th around 6 pm?",
+                     "26 tareekh ko 6 pm aa sakte ho?",
+                     "२६ तारीख को शाम ६ बजे आ सकते हैं?",
+                     "௨௬ஆம் தேதி மாலை ௬ மணிக்கு வர முடியுமா?"):
+            with self.subTest(text=text):
+                value = protect(text, awb="FAKE-991")
+                self.assertEqual(value.model_text, "DAY 26 AT 18:00")
+                self.assertNotIn("26", value.history)
+
+    def test_private_or_uncertain_numeric_messages_are_not_forwarded(self):
+        sample = "Could you come on 26 around 6 pm?"
+        for text, kwargs in (
+            (sample + " Ask for Nila.", {}), (sample + " PIN 600001.", {}),
+            (sample + " Call 9000012345.", {}), (sample + " Flat 6.", {}),
+            (sample, {"awb": "26"}), (sample, {"address_context": True}),
+            ("२६ तारीख को शाम ६ बजे आ सकते हैं?", {"awb": "26"}),
+            ("Please come on 26 around 6", {}), ("Could you come on 26 or 27 around 6 pm?", {}),
+        ):
+            with self.subTest(text=text, kwargs=kwargs):
+                self.assertIsNone(protect(text, **{"awb": "FAKE-991", **kwargs}).model_text)
 from tms_client import TMSClient
 
 

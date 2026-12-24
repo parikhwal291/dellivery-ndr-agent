@@ -49,7 +49,7 @@ class BrowserRoutes(RouteCase):
         self.enterContext(patch("customer_chat.database", lambda _: nullcontext(self.db)))
         self.remote_client = self.enterContext(patch("customer_chat.TMSClient"))
         self.model = self.api.app.state.model = Mock()
-        self.model.choose.return_value = "LATER"
+        self.model.choose.return_value = {"intent": "LATER", "date": None, "slot": None}
 
     def demo(self, reason="CUSTOMER_NOT_REACHABLE", language="en"):
         res = self.api.post("/api/chat/demo", json=dict(reason=reason, language=language))

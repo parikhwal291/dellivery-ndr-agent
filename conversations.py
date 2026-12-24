@@ -140,12 +140,16 @@ class Conversations:
             return message_id
 
     def schedule_turn(self, conversation_id: UUID, text: str, *, received_at: datetime,
-                      expected_version: int | None = None, raw_text: str | None = None) -> ScheduleStep | None:
+                      expected_version: int | None = None, raw_text: str | None = None,
+                      suggestion: str | None = None) -> ScheduleStep | None:
         """Save one scheduling turn atomically. The caller handles STOP and other flows."""
         with self.db.transaction():
             case = self.get(conversation_id, lock=True)
+            if suggestion is not None and (case.proposal_version != expected_version or not case.agent_can_reply):
+                return None
             # A correction may have reached the database while this yes waited for the lock.
-            step = schedule_step(case, text, received_at=received_at, expected_version=expected_version)
+            step = schedule_step(case, suggestion or text, received_at=received_at, expected_version=expected_version,
+                                 language=(interpret_reply(text).language or case.language) if suggestion else None)
             if step is None:
                 # Switching to another flow must disarm the old confirmation. STOP
                 # has its own transaction that clears all drafts for the customer.
