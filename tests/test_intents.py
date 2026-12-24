@@ -4,6 +4,22 @@ from intents import Intent, interpret_reply
 
 
 class IntentTests(unittest.TestCase):
+    def test_natural_confirmation_phrases(self):
+        self.check_kind("affirm", "Sure!", "Yes, please do", "Sounds good.", "Go ahead",
+                        "theek hai", "ji haan", "haan ji", "thik hai ji",
+                        "हाँ ठीक है", "जी हाँ", "हां जी", "ठीक है जी",
+                        "ஆமாம்", "சரி தான்", "ஆமாம், சரி", "சரி செய்யுங்கள்")
+        self.check_kind("deny", "Nope", "No, please don't", "nahi ji", "ji nahin",
+                        "जी नहीं", "नहीं जी", "வேண்டாம்", "இல்லை நன்றி")
+
+    def test_conditional_or_uncertain_words_never_count_as_yes(self):
+        for text in ("Sure?", "yes but...", "Sure, but only if it's free", "yes... no",
+                     "not sure", "haan ji par rukna", "theek hai, lekin kal nahi",
+                     "ठीक है पर अभी नहीं", "हाँ, लेकिन शाम को", "ஆமாம் ஆனால் வேண்டாம்",
+                     "சரி, நாளை காலை", "Yes...", "ok？"):
+            with self.subTest(text=text):
+                self.assertNotEqual(interpret_reply(text).kind, "affirm")
+
     def test_missed_call_is_not_a_discount(self):
         self.check_kind("clarify", "कॉल छूट गई थी, अब आ सकते हैं?", "फोन छूट गया था")
         self.check_kind("no_promise", "कॉल छूट गई, क्या छूट मिलेगी?", "छूट चाहिए")

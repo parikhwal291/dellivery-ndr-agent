@@ -17,9 +17,24 @@ LANGUAGES = {
     "english": "en", "hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi",
     "hinglish": "hinglish", "tamil": "ta", "தமிழ்": "ta",
 }
-YES = {"yes", "yes please", "yes correct", "correct", "ok", "okay", "confirm",
-       "haan", "han", "haan sahi hai", "हाँ", "हां", "हाँ सही है", "ஆம்", "சரி", "ஆம் சரி"}
-NO = {"no", "no thanks", "no thank you", "nahi", "nahin", "नहीं", "இல்லை"}
+# Match the entire answer. A positive word inside a correction is not consent.
+YES = {
+    "yes", "yes please", "yes please do", "yes correct", "correct", "ok", "okay", "confirm",
+    "sure", "sure please", "sounds good", "go ahead", "yes go ahead", "please go ahead",
+    "yes thats right", "thats fine", "that works", "yes thats fine",
+    "haan", "han", "haan sahi hai", "haan ji", "ji haan", "ji han", "haan bilkul", "bilkul",
+    "हाँ", "हां", "हाँ सही है", "हां सही है", "हाँ जी", "हां जी", "जी हाँ", "जी हां", "बिल्कुल",
+    "ஆம்", "சரி", "ஆம் சரி", "ஆமாம்", "ஆமாம் சரி", "சரி தான்", "சரிதான்", "சரி செய்யுங்கள்",
+    "சரி சரி", "சரிங்க", "சரி ஓகே",
+    "theek hai", "thik hai", "haan theek hai", "haan thik hai", "ji theek hai", "ji thik hai",
+    "theek hai ji", "thik hai ji", "ठीक है", "ठीक है जी", "हाँ ठीक है", "हां ठीक है", "जी ठीक है",
+}
+NO = {
+    "no", "nope", "no thanks", "no thank you", "no please dont", "please dont", "not now",
+    "nahi", "nahin", "nahi ji", "nahin ji", "ji nahi", "ji nahin", "abhi nahi", "bilkul nahi",
+    "नहीं", "नही", "जी नहीं", "नहीं जी", "अभी नहीं", "बिल्कुल नहीं",
+    "இல்லை", "வேண்டாம்", "இல்லை நன்றி", "வேண்டாம் நன்றி", "இப்போது வேண்டாம்",
+}
 NEGATIONS = (
     "not", "dont", "didnt", "cant", "cannot", "never", "no", "wont", "mat", "nahi", "nahin",
     "मत", "नहीं", "नही", "வேண்டாம்", "முடியாது", "வேண்டியதில்லை", "இல்லை",
@@ -80,7 +95,8 @@ def _language(text: str) -> str | None:
         return "hi"
     if _has(text, "haan", "han", "kal", "aaj", "parso", "parson", "shaam", "sham",
             "subah", "subha", "dopahar", "dophar", "hai", "kya", "karo", "nahi",
-            "nahin", "chahiye", "bhej", "bhejo", "do toh", "lunga", "kaun", "batao", "ho", "ghar ka"):
+            "nahin", "chahiye", "bhej", "bhejo", "do toh", "lunga", "kaun", "batao", "ho", "ghar ka",
+            "theek hai", "thik hai", "bilkul"):
         return "hinglish"
     if _has(text, "i", "you", "it", "please", "the", "my", "me", "tomorrow", "today",
             "morning", "afternoon", "evening", "deliver", "return", "want", "send", "is"):
@@ -108,6 +124,21 @@ def _days(words: str) -> tuple[set[int], bool]:
         "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி", "ஞாயிறு",
     )
     return days, unknown_date
+
+
+def repeat_proposal(text: str) -> bool:
+    """Only for unclear replies. Re-ask unless a refusal or correction disarms consent."""
+    words = _clean(text)
+    # Negative grammar can describe uncertainty about the question itself.
+    if words in {"not sure", "i am not sure", "im not sure", "i dont understand",
+                 "samajh nahi aaya", "समझ नहीं आया", "समझ नहीं आया जी", "புரியவில்லை"}:
+        return True
+    days, unknown = _days(words)
+    if days or unknown or any(_has(words, *phrases) for phrases in SLOTS.values()):
+        return False
+    return not _has(words, *NEGATIONS, *NO, "wait", "wrong", "instead", "change", "hold on",
+                    "rukna", "ruko", "galat", "badlo", "रुकिए", "गलत", "बदलो", "बदलें",
+                    "தவறு", "மாற்றவும்", "காத்திருங்கள்")
 
 
 def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
@@ -151,9 +182,10 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
         return Intent("redirect", language)
 
     # A yes/no is a reply to the last question. Only the caller knows what was asked.
-    if words in YES and "?" not in unicodedata.normalize("NFKC", text):
+    hesitant = re.search(r"\?|\.{2,}", unicodedata.normalize("NFKC", text))
+    if words in YES and not hesitant:
         return Intent("affirm", language)
-    if words in NO:
+    if words in NO and not hesitant:
         return Intent("deny", language)
     # A customer who still wants the parcel needs a date and slot before any booking.
     if words in {"i still want it", "i want the parcel", "i want it", "yes i want it", "deliver it",

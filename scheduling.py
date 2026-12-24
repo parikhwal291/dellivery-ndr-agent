@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import re
 from typing import TYPE_CHECKING
 
-from intents import SLOTS, interpret_reply
+from intents import SLOTS, interpret_reply, repeat_proposal
 from openings import delivery_dates
 from tms_client import IST
 
@@ -114,7 +114,8 @@ def schedule_step(case: "Conversation", text: str, *, received_at: datetime,
         slot = intent.slot or slot
         if intent.day_offset is None and intent.slot is None:
             day = slot = None
-    elif intent.kind == "deny" or (intent.kind == "clarify" and case.state == "confirming"):
+    elif intent.kind == "deny" or (intent.kind == "clarify" and case.state == "confirming"
+                                   and not repeat_proposal(text)):
         # Never let a later yes approve the old details after an unclear correction.
         day = slot = None
 

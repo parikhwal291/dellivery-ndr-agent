@@ -1,14 +1,64 @@
 """Exercise both judge routes without sending a request to the hosted TMS."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
+from threading import Barrier
+from unittest.mock import patch
 
 import httpx
 
+from database import connect_database
 from tests.sandbox_case import RouteCase
 from tms_client import IST
 
 
 class BookingRouteTests(RouteCase):
+    def test_simultaneous_yes_with_lost_response_books_once(self):
+        self.open_chat()
+        self.say(self.date_text + " morning")
+        ready = Barrier(2)
+
+        @contextmanager
+        def separate_connection(_state):
+            with connect_database(google_dns=self.dns) as db:
+                ready.wait(timeout=30)
+                yield db
+
+        with patch("eval_routes.database", separate_connection), ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(self.say, ["yes", "yes"]))
+        self.assertTrue(any(replies))
+        self.assertEqual(len(self.attempts), 1)
+        self.assertEqual(self.chat.get(self.cid).state, "resolved")
+        self.assertEqual(self.db.execute("""
+            SELECT count(*) FROM ndr.actions WHERE conversation_id=%s AND kind='reattempt'
+        """, (self.cid,)).fetchone()[0], 1)
+
+    def test_unclear_then_natural_yes_and_duplicate_yes_book_once(self):
+        self.open_chat()
+        question = self.say(self.date_text + " evening")
+        self.assertEqual(self.say("Maybe"), question)
+        self.assertEqual(self.say("Could you repeat that?"), question)
+        self.assertEqual(self.attempts, [])
+        self.assertIn(self.date_text, self.say("theek hai"))
+        self.assertIsNone(self.say("yes"))
+        self.assertIsNone(self.say("yes"))
+        self.assertEqual(len(self.attempts), 1)
+        self.assertEqual(self.booked["slot"], "evening")
+
+    def test_conditional_correction_and_negation_cannot_confirm(self):
+        self.open_chat()
+        self.say(self.date_text + " morning")
+        self.assertIn("evening", self.say("yes but evening instead"))
+        self.assertEqual(self.attempts, [])
+        self.say("not evening")
+        self.say("sure")
+        self.assertEqual(self.attempts, [])
+        self.say(self.date_text + " morning")
+        self.say("ji nahin")
+        self.say("yes")
+        self.assertEqual(self.attempts, [])
+
     def setUp(self):
         super().setUp()
         self.day = datetime.now(IST).date() + timedelta(days=1)

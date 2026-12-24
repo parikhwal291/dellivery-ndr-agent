@@ -7,6 +7,17 @@ from tms_client import TMSError
 
 
 class AddressTests(unittest.TestCase):
+    def test_unclear_repeats_address_but_no_withdraws_permission(self):
+        first = self.say("Flat 7, Demo Road, near Tower, 123456")
+        repeated = self.say("Could you repeat that?")
+        self.assertEqual(repeated.state, "confirming")
+        self.assertEqual(repeated.draft, first.draft)
+        self.assertEqual(repeated.question, first.question)
+        self.assertEqual(self.say("जी नहीं").state, "waiting")
+        self.assertIsNotNone(self.say("sure").question)
+        self.assertIn("Garden", self.say("Landmark: Garden").question)
+        self.assertIsNone(self.say("हाँ ठीक है").question)
+
     def setUp(self):
         self.case = SimpleNamespace(
             reason_code="ADDRESS_ISSUE", state="waiting", language="en", agent_can_reply=True,

@@ -65,7 +65,7 @@ class SchedulingTests(unittest.TestCase):
                 self.assertIsNone(self.say("OK").confirmed_version)
 
     def test_unclear_correction_and_no_invalidate_confirmation(self):
-        for text in ("No", "Next Monday", "not tomorrow", "morning or afternoon", "Yes?",
+        for text in ("No", "Next Monday", "not tomorrow", "morning or afternoon",
                      "don't send it back", "26/12 or 28/12", "Yes but wait"):
             with self.subTest(text=text):
                 old = self.say("tomorrow evening")
@@ -73,6 +73,17 @@ class SchedulingTests(unittest.TestCase):
                 self.assertEqual(result.state, "waiting")
                 self.assertGreater(result.version, old.version)
                 self.assertIsNone(self.say("yes").confirmed_version)
+
+    def test_neutral_uncertainty_repeats_the_exact_slot(self):
+        for text in ("Maybe", "Yes?", "I am not sure", "क्या कहा?", "samajh nahi aaya", "புரியவில்லை"):
+            with self.subTest(text=text):
+                proposed = self.say("tomorrow evening")
+                again = self.say(text)
+                self.assertEqual(again.state, "confirming")
+                self.assertEqual(again.draft, proposed.draft)
+                self.assertIn("26/12/2026", again.question)
+                self.assertIsNone(again.confirmed_version)
+                self.assertEqual(self.say("ji haan").confirmed_version, again.version)
 
     def test_ist_midnight_and_expiry_on_confirmation(self):
         before = datetime(2026, 12, 25, 18, 29, tzinfo=timezone.utc)

@@ -4,7 +4,7 @@ import re
 
 from psycopg.types.json import Jsonb
 
-from intents import interpret_reply
+from intents import interpret_reply, repeat_proposal
 from tms_client import TMSError
 
 
@@ -150,6 +150,10 @@ def address_step(case, text, serviceable):
     if intent.kind == "deny":
         return prompt("correct")
     confirming = active and case.state == "confirming"
+    if confirming and intent.kind == "clarify" and not changed and repeat_proposal(text):
+        # The existing private proposal is still valid. Recheck serviceability on yes.
+        address = ", ".join(body[k] for k in FIELDS)
+        return AddressStep(case.draft, language, words["confirm"].format(address=address), "confirming")
     if not changed and not (confirming and intent.kind in ("affirm", "language")):
         if re.fullmatch(r"[0-9]+", text.strip()) or _PIN_LABEL.search(text.strip()):
             body.pop("pincode", None)

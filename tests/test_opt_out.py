@@ -89,7 +89,7 @@ class StopTests(SandboxCase):
         self.assertEqual(self.chat.history(cid)[-1].kind, "stop_ack")
 
     def test_eval_waits_then_restart_retries_without_second_ack(self):
-        self.fail = True
+        self.fail_opt_out = True
         def fake(key):
             return TMSClient(key, transport=self.transport)
         with patch.dict(os.environ, EVAL_ENABLED="1", POLLING_ENABLED="0"), \
@@ -113,7 +113,7 @@ class StopTests(SandboxCase):
                                   (cid,)).fetchone()[0]
             self.assertGreater(due, datetime.now(timezone.utc))
             self.db.execute("UPDATE ndr.actions SET retry_due_at=now() WHERE conversation_id=%s", (cid,))
-            self.fail = False
+            self.fail_opt_out = False
             with TestClient(app) as api:
                 self.assertEqual(api.post(path, json=data).json()["messages"], [])
                 self.assertEqual(api.post(url, json={"text": "hello"}).json(), {"messages": []})
@@ -122,7 +122,7 @@ class StopTests(SandboxCase):
 
     def test_background_retry_increases_delay_then_sleeps(self):
         cid = self.start()
-        self.fail = True
+        self.fail_opt_out = True
         self.service.stop(cid)
         self.assertFalse(self.queue.run_due())
         self.assertEqual(len(self.posts), 3)
@@ -137,7 +137,7 @@ class StopTests(SandboxCase):
             self.assertEqual(self.queue.deadlines[self.secret] - clock.return_value, timedelta(minutes=2))
             self.assertFalse(self.queue.run_due())
             clock.return_value += timedelta(minutes=3)
-            self.fail = False
+            self.fail_opt_out = False
             self.assertTrue(self.queue.run_due())
             self.assertEqual(len(self.posts), 7)
             self.assertEqual(len(set(self.posts)), 1)

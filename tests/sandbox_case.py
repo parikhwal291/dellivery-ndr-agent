@@ -40,7 +40,7 @@ class SandboxCase(unittest.TestCase):
         self.service = OptOuts(self.db, self.client, self.secret, self.queue)
         self.posts = []
         self.remote = False
-        self.fail = False
+        self.fail_opt_out = False
         self.lose = False
         self.booked = None
         self.enterContext(patch("opt_out.sleep"))
@@ -89,7 +89,7 @@ class SandboxCase(unittest.TestCase):
         self.posts.append(request.headers["Idempotency-Key"])
         self.assertTrue(self.db.execute("SELECT 1 FROM ndr.opt_outs WHERE account_ref=%s",
                                         (self.account,)).fetchone())
-        if self.fail:
+        if self.fail_opt_out:
             return httpx.Response(503)
         self.remote = True
         if self.lose:

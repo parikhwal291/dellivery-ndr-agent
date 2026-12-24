@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from psycopg.types.json import Jsonb
 
-from intents import return_reason
+from intents import repeat_proposal, return_reason
 from openings import QUESTIONS
 
 
@@ -84,7 +84,7 @@ def choice_step(case, text, intent):
     if active in CONFIRM and case.state == "confirming":
         if intent.kind == "affirm":
             return Choice(language, case.draft, "confirming", None)
-        if intent.kind == "language":
+        if intent.kind == "language" or (intent.kind == "clarify" and repeat_proposal(text)):
             return Choice(language, case.draft, "confirming", CONFIRM[active][language])
         if intent.kind in ("deny", "clarify"):
             return Choice(language, {}, "waiting", CANCELLED[language])

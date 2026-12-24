@@ -61,6 +61,9 @@ QUESTIONS = {
 def safety_kind(case, intent, text):
     if intent.kind in TEXT:
         return intent.kind
+    # A proposal owns its clarification. Generic safety replies clear the draft.
+    if case.state == "confirming" and case.draft.get("kind") in ("reattempt", "address", "payment-mode", "rto"):
+        return None
     # Dates and free-form address answers have their own local parsers.
     if (intent.kind == "clarify" and case.reason_code != "ADDRESS_ISSUE"
             and case.draft.get("kind") != "address" and not any(c.isdigit() for c in text)):

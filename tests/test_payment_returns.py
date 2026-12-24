@@ -12,6 +12,18 @@ from tests.sandbox_case import RouteCase
 
 
 class ChoiceTests(unittest.TestCase):
+    def test_uncertainty_keeps_payment_and_return_proposals(self):
+        for request in ("pay online", "return it"):
+            with self.subTest(request=request):
+                first = self.say(request)
+                repeated = self.say("Could you say that again?")
+                self.assertEqual(repeated.question, first.question)
+                self.assertEqual(repeated.draft, first.draft)
+                self.assertEqual(repeated.state, "confirming")
+                self.assertIsNone(self.say("ஆமாம்").question)
+                self.assertEqual(self.say("இல்லை நன்றி").state, "waiting")
+                self.assertIsNotNone(self.say("sure").question)
+
     def setUp(self):
         self.case = SimpleNamespace(reason_code="COD_NOT_READY", language="en", draft={},
                                     state="waiting", agent_can_reply=True)
