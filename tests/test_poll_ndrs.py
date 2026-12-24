@@ -1,6 +1,8 @@
 """Exercise polling without external services or real customer information."""
 
 import unittest
+import os
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 
 import psycopg
@@ -20,6 +22,61 @@ def example():
 
 
 class PollTests(unittest.TestCase):
+    @patch("poll_ndrs.configured_api_key", return_value="demo")
+    @patch("poll_ndrs.NDRPoller")
+    def test_worker_requires_explicit_zoned_start_time(self, worker, key):
+        queue = Mock()
+        for value in ("", "invalid", "2026-12-23T10:00", "2026-12-23T15:30:00+05:30"):
+            with self.subTest(value=value), patch.dict(os.environ, AUTO_OPEN_FROM=value), \
+                    patch("poll_ndrs.logger"):
+                poll_forever(Mock(), outreach=queue)
+                self.assertIs(worker.call_args.kwargs["outreach"], queue)
+                expected = datetime(2026, 12, 23, 10, tzinfo=timezone.utc) if "+" in value else None
+                self.assertEqual(worker.call_args.kwargs["start_at"], expected)
+
+    def test_auto_open_only_fresh_reports_once_after_commit(self):
+        queue = Mock()
+        start = datetime(2026, 12, 23, 10, tzinfo=timezone.utc)
+        poller = NDRPoller("demo", outreach=queue, start_at=start)
+        fresh = dict(self.row, ndr_id="new", awb="parcel-2", attempted_at="2026-12-23T15:31:00+05:30")
+        self.pages.return_value = [[self.row], [fresh]]
+        with patch("poll_ndrs.Conversations") as chats, patch("poll_ndrs.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 23, 11, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            chat = chats.return_value
+            chat.start.return_value = ("cid", "opening")
+            chat.get.return_value.reminder_due_at = start
+            poller.scan()
+            self.row["attempted_at"] = fresh["attempted_at"]
+            poller.scan()
+            self.connect.reset_mock()
+            poller.scan()
+            self.connect.assert_not_called()
+            chat.start.assert_called_once()
+            self.assertEqual(chat.start.call_args.args[0], "new")
+            queue.schedule.assert_called_once_with((poller.account, "cid"), start)
+
+    def test_open_failure_retries_without_orphan_timer(self):
+        queue = Mock()
+        poller = NDRPoller("demo", outreach=queue, start_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        with patch("poll_ndrs.Conversations") as chats, patch("poll_ndrs.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 23, 11, tzinfo=timezone.utc)
+            clock.fromisoformat.side_effect = datetime.fromisoformat
+            chat = chats.return_value
+            chat.start.side_effect = [psycopg.OperationalError(), ("blocked", None)]
+            with self.assertRaises(psycopg.OperationalError):
+                poller.scan()
+            self.assertEqual(poller.scan(), (1, 1))
+            queue.schedule.assert_not_called()
+
+    def test_desk_copy_does_not_print_link_or_pass_it_as_argument(self):
+        from open_chat import copy_link
+        with patch("open_chat.subprocess.run") as run, patch("builtins.print") as output:
+            copy_link("private-url")
+            self.assertEqual(run.call_args.kwargs["input"], b"private-url")
+            self.assertNotIn("private-url", str(run.call_args.args))
+            output.assert_not_called()
+
     def setUp(self):
         self.row = example()
         self.poller = NDRPoller("demo")

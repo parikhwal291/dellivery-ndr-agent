@@ -33,6 +33,44 @@ class IdleTests(unittest.TestCase):
 
 
 class SilenceTests(SandboxCase):
+    def test_automatic_opening_private_link_and_restart(self):
+        from open_chat import link
+        from customer_chat import access
+        from poll_ndrs import NDRPoller, load_reports
+        from tests.test_poll_ndrs import example
+
+        queue = OutreachQueue()
+        start = queue.now() - timedelta(minutes=5)
+        old = example()
+        old["attempted_at"] = (start - timedelta(minutes=1)).isoformat()
+        new = dict(old, ndr_id="fresh", awb="fresh", attempted_at=queue.now().isoformat(),
+                   courier_remark="Could not locate, landmark needed")
+        new["customer"] = dict(old["customer"], preferred_language="ta")
+        with patch("poll_ndrs.connect_database", return_value=nullcontext(self.db)):
+            poller = NDRPoller(self.secret, outreach=queue, start_at=start)
+            poller.known = {}
+            self.assertEqual(poller._sync_page([old, new]), 2)
+            restarted = NDRPoller(self.secret, outreach=queue, start_at=start)
+            restarted.known = load_reports(self.db, self.account)
+            self.assertEqual(restarted._sync_page([old, new]), 0)
+        self.assertEqual(len(queue.deadlines), 1)
+        url = link(self.db, self.secret, "fresh", hosted=True)
+        with patch("customer_chat.configured_api_key", return_value=self.secret):
+            account, cid, _ = access(url.split("#")[1])
+        case = self.chat.get(cid)
+        self.assertEqual(case.language, "ta")
+        self.assertEqual(case.draft["kind"], "address")
+        self.assertEqual(case.reminder_due_at, queue.deadlines[(account, cid)])
+        self.assertEqual(case.handoff_due_at - case.reminder_due_at, timedelta(minutes=30))
+        self.assertEqual(len(self.chat.history(cid)), 1)
+        self.assertEqual(self.db.execute(
+            "SELECT state FROM ndr.conversations WHERE account_ref=%s AND ndr_id=%s",
+            (account, old["ndr_id"])).fetchone(), ("new",))
+        self.due(cid)
+        process_silence(self.chat, cid)
+        process_silence(self.chat, cid)
+        self.assertEqual(len(self.chat.history(cid)), 2)
+
     def due(self, cid, *, late=False):
         self.db.execute("""
             UPDATE ndr.conversations SET reminder_due_at=now()-interval '1 minute',

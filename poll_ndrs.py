@@ -1,8 +1,8 @@
-"""Import open NDRs for the configured sandbox account. Never send messages or TMS writes."""
+"""Import open NDRs. Only the configured worker can start new web chats."""
 
 import argparse
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import hmac
 from itertools import islice
@@ -15,6 +15,8 @@ from time import monotonic
 from dotenv import dotenv_values
 import psycopg
 
+from address_flow import initial_address
+from conversations import Conversations
 from database import connect_database
 from tms_client import TMSClient, TMSError
 
@@ -107,10 +109,13 @@ def save_reports(db, account: str, reports: list[Report]) -> None:
 
 
 class NDRPoller:
-    def __init__(self, api_key: str, *, google_dns: bool = False):
+    def __init__(self, api_key: str, *, google_dns: bool = False, outreach=None,
+                 start_at: datetime | None = None):
         self.api_key = api_key
         self.account = sha256(api_key.encode()).hexdigest()
         self.google_dns = google_dns
+        self.outreach = outreach
+        self.start_at = start_at
         self.known: dict[str, Report] | None = None
         self.last_success: float | None = None
 
@@ -134,6 +139,8 @@ class NDRPoller:
 
     def _sync_page(self, page: list[dict]) -> int:
         batch = []
+        openings = []
+        now = datetime.now(timezone.utc)
         for row in page:
             report = Report.from_tms(row, self.api_key)
             previous = self.known.get(report.ndr_id)
@@ -141,10 +148,24 @@ class NDRPoller:
                 raise ValueError("NDR shipment changed. Review before importing.")
             if previous != report:
                 batch.append(report)
+            # A correction to a backlog record must never turn it into new outreach.
+            if (previous is None and self.outreach is not None and self.start_at is not None
+                    and self.start_at <= report.attempted_at <= now):
+                openings.append((report.ndr_id, row))
         if not batch:
             return 0
-        with connect_database(google_dns=self.google_dns) as db:
+        timers = []
+        # Import, opening and durable deadlines succeed or roll back together.
+        with connect_database(google_dns=self.google_dns) as db, db.transaction():
             save_reports(db, self.account, batch)
+            chat = Conversations(db, self.account)
+            for ndr_id, row in openings:
+                cid, text = chat.start(ndr_id, courier_remark=row.get("courier_remark"),
+                                       initial_draft=initial_address(row))
+                if text:
+                    timers.append((cid, chat.get(cid).reminder_due_at))
+        for cid, due in timers:
+            self.outreach.schedule((self.account, cid), due)
         # Only remember committed changes. A failed page can be retried.
         self.known.update((report.ndr_id, report) for report in batch)
         return len(batch)
@@ -158,10 +179,20 @@ def configured_api_key() -> str:
     return key.strip()
 
 
-def poll_forever(stop: Event, *, google_dns: bool = False) -> None:
+def poll_forever(stop: Event, *, google_dns: bool = False, outreach=None) -> None:
     """One worker per web process. No database connection stays open between scans."""
     try:
-        poller = NDRPoller(configured_api_key(), google_dns=google_dns)
+        start_at = None
+        if os.getenv("AUTO_OPEN_FROM"):
+            try:
+                start_at = datetime.fromisoformat(os.environ["AUTO_OPEN_FROM"])
+                if start_at.tzinfo is None:
+                    raise ValueError
+            except ValueError:
+                logger.error("Automatic openings disabled. AUTO_OPEN_FROM needs a date, time and time zone.")
+                start_at = None
+        poller = NDRPoller(configured_api_key(), google_dns=google_dns,
+                           outreach=outreach, start_at=start_at)
     except SystemExit:
         logger.error("Polling disabled. Missing TMS_API_KEY.")
         return

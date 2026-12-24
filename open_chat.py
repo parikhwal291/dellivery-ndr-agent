@@ -2,6 +2,7 @@
 import argparse
 from getpass import getpass
 from hashlib import sha256
+import subprocess
 import webbrowser
 
 import psycopg
@@ -26,9 +27,18 @@ def link(db, key, awb, hosted=False):
     return origin + "/#" + private_token(row[0], key)
 
 
+def copy_link(url):
+    """Pass the private URL through standard input, keeping it out of process arguments."""
+    try:
+        subprocess.run(["clip.exe"], input=url.encode("ascii"), check=True)
+    except (OSError, subprocess.CalledProcessError):
+        raise SystemExit("Could not copy the private link. Try without --copy on this computer.") from None
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hosted", action="store_true")
+    parser.add_argument("--copy", action="store_true", help="Copy the link to the Windows clipboard.")
     parser.add_argument("--google-dns", action="store_true")
     args = parser.parse_args()
     secret = configured_api_key()
@@ -38,6 +48,10 @@ if __name__ == "__main__":
             url = link(connection, secret, tracking, args.hosted)
     except psycopg.Error:
         raise SystemExit("Could not load the case.") from None
+    if args.copy:
+        copy_link(url)
+        print("Private link copied. Clear the clipboard after use.")
+        raise SystemExit(0)
     if not webbrowser.open_new_tab(url):
         raise SystemExit("Could not launch the browser.")
     print("Opened a private sandbox chat. Confirmed changes affect the sandbox.")

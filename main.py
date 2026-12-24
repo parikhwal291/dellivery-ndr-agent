@@ -27,7 +27,8 @@ async def lifespan(app: FastAPI):
     stop = Event()
     workers = []
     if os.getenv("POLLING_ENABLED") == "1":
-        workers.append(Thread(target=poll_forever, args=(stop,), kwargs={"google_dns": google_dns},
+        workers.append(Thread(target=poll_forever, args=(stop,),
+                              kwargs={"google_dns": google_dns, "outreach": outreach},
                               name="ndr-poller", daemon=True))
         try:
             queue.schedule(configured_api_key(), datetime.now(timezone.utc))

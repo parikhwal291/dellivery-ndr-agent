@@ -63,7 +63,15 @@ Run it again with the same reports. Expect `New or changed: 0`. Each command sta
 
 To run automatic imports on Render, set `TMS_API_KEY` and `DATABASE_URL` privately in the service's environment settings. Set `POLLING_ENABLED` to `1` and run one web process. Use the default DNS settings on Render. Keep the local script stopped while the hosted worker is active so both processes do not compete for the same TMS allowance.
 
-The worker scans all open pages at startup and every 20 minutes. The initial import can take several minutes. Look for `NDR scan complete` and the scanned and changed counts in service logs. Failed scans retry after a minute. Set `POLLING_ENABLED` to `0` and restart to pause imports. The worker only reads the TMS and saves cases in Neon. Customer outreach and shipment changes are separate steps.
+The worker scans all open pages at startup and every 20 minutes. The initial import can take several minutes. Look for `NDR scan complete` and the scanned and changed counts in service logs. Failed scans retry after a minute. Set `POLLING_ENABLED` to `0` and restart to pause imports. The importer only reads the TMS.
+
+### Start chats for new reports
+
+When ready to start the pilot, run `[DateTimeOffset]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")` in PowerShell. Set Render's `AUTO_OPEN_FROM` to that output and keep `POLLING_ENABLED=1`. Save and deploy. Keep this timestamp unchanged on restarts. Without a valid timestamp including a time zone the worker only imports reports.
+
+Only newly discovered reports whose TMS attempt time falls between that timestamp and the scan start for their page qualify. Existing imports, edits to them and older attempts stay out of automatic outreach. A delayed report with an earlier attempt time needs manual review. Avoid running the manual importer alongside Render because it can save reports before the worker sees them.
+
+For eligible cases the worker saves the opening and deadlines together in Neon. It skips blocked or operator-owned cases and hands unknown reasons to the desk. After 30 minutes without a reply it saves one reminder. After 60 minutes it hands off the case. The clock starts when the opening is saved, even if nobody has visited the link yet. These are web chat messages. The desk must share the link separately. Pausing automatic openings does not cancel existing deadlines.
 
 ## 5. STOP and the evaluation routes
 
@@ -125,6 +133,7 @@ For Render, deploy the tested branch and check these settings privately. Keep th
 | `GEMINI_ENABLED=1`, `GEMINI_API_KEY` | Optional approved timing questions on the verified free project. Remove the flag to run rules only. |
 | `EVAL_ENABLED=1` | Enable the two judge endpoints. They use the judge's own key. |
 | `POLLING_ENABLED=1` | Enable imports, reminder recovery and pending STOP recovery for the configured tenant. |
+| `AUTO_OPEN_FROM` | Fixed pilot start time including time zone. Enables automatic web chat openings during polling. |
 | `CHAT_WORKERS=1` | Only needed to run reminder and STOP recovery without polling. Recovery can send a previously saved opt-out to the sandbox. Run one worker process per database. |
 
 The customer page reads history on open, on manual refresh, on returning to an active tab and when a known reminder or handoff is due. It does not poll the database continuously. The tab keeps a temporary session token. Raw message bubbles are kept in page memory only. After reload, sensitive details are hidden except for the active address proposal that needs review.
@@ -133,7 +142,9 @@ The customer page reads history on open, on manual refresh, on returning to an a
 
 For a shipment already imported by the poller, open a second PowerShell window in the repository. Run `.\.venv\Scripts\python.exe open_chat.py --google-dns` and enter the sandbox tracking number at the hidden prompt. Add `--hosted` only once the new version is live on the configured Render site. Both servers must use the same database and sandbox key. The launcher opens a private browser tab. It does not send the link to anyone.
 
-The link grants access to a single case for 24 hours. Anyone holding it can act for that parcel. Keep it out of screenshots and tickets. The browser removes the fragment after reading it. A first open verifies a new imported report against the sandbox before starting its timer. Private replies **can change the sandbox**, including on STOP. Use the public demo for practice.
+To copy a hosted link on Windows, run `.\.venv\Scripts\python.exe open_chat.py --google-dns --hosted --copy` from a trusted desk computer. The link goes to the clipboard without being printed. Keep clipboard history and syncing off and clear the clipboard after use.
+
+The link grants access to a single case for 24 hours. Anyone holding it can act for that parcel. Keep it out of screenshots and tickets. The browser removes the fragment after reading it. An automatically started chat reuses its history and deadlines. A manual first open of an untouched report checks the sandbox before starting its timer. Private replies **can change the sandbox**, including on STOP. Use the public demo for practice.
 
 ### Verify after deployment
 
