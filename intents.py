@@ -21,11 +21,11 @@ LANGUAGES = {
 YES = {
     "yes", "yes please", "yes please do", "yes correct", "correct", "ok", "okay", "confirm",
     "sure", "sure please", "sounds good", "go ahead", "yes go ahead", "please go ahead",
-    "yes thats right", "thats fine", "that works", "yes thats fine",
-    "haan", "han", "haa", "ha", "haan sahi hai", "haan ji", "ji haan", "ji han", "haan bilkul", "bilkul",
+    "yes thats right", "thats fine", "that works", "that works for me", "yes thats fine",
+    "haan", "han", "haa", "ha", "haan sahi hai", "haan ji", "ji haan", "ji han", "haan bilkul", "haan ji bilkul", "bilkul",
     "हाँ", "हां", "हा", "हाँ सही है", "हां सही है", "हाँ जी", "हां जी", "जी हाँ", "जी हां", "बिल्कुल",
     "ஆம்", "சரி", "ஆம் சரி", "ஆமாம்", "ஆமாம் சரி", "சரி தான்", "சரிதான்", "சரி செய்யுங்கள்",
-    "சரி சரி", "சரிங்க", "சரி ஓகே",
+    "जी हाँ सही है", "சரி சரி", "சரிங்க", "சரி ஓகே", "ஆமாம் அதுதான் சரி",
     "theek hai", "thik hai", "haan theek hai", "haan thik hai", "ji theek hai", "ji thik hai",
     "theek hai ji", "thik hai ji", "ठीक है", "ठीक है जी", "हाँ ठीक है", "हां ठीक है", "जी ठीक है",
 }
@@ -56,7 +56,7 @@ REFUSAL_PATTERN = re.compile(r"(?<!\S)(?:" + "|".join(map(re.escape, REFUSALS)) 
 # Match the object of the request. A bare reference to stopping a parcel,
 # a driver or a delivery is not permission to block customer contact.
 _CONTACT = r"(?:(?:delivery|order|whatsapp) )?(?:messages?|msgs?|texts?|sms|notifications?|updates?)"
-_STOP_CONTACT_LIST = r"(?:(?:your|the|this) )?(?:contact|messaging|mailing|sms|whatsapp) list"
+_STOP_CONTACT_LIST = r"(?:(?:your|the|this) )?(?:contact|text|messaging|mailing|sms|whatsapp) list"
 _EN_STOP = re.compile(
     r"(?:(?:can|could|would) you |i (?:want|would like) to |id like to )?"
     r"(?:(?:please|kindly|just) ){0,2}(?:"
@@ -67,7 +67,7 @@ _EN_STOP = re.compile(
     rf"(?:dont|do not|never) send (?:me )?(?:any )?(?:(?:more|further) )?{_CONTACT}|"
     rf"(?:no more |i (?:dont|do not) want (?:any )?(?:more )?){_CONTACT}|"
     rf"(?:remove|delete) my (?:phone |mobile )?number(?: from {_STOP_CONTACT_LIST})?|"
-    rf"take my (?:phone |mobile )?number off {_STOP_CONTACT_LIST}|"
+    rf"take (?:me|my (?:phone |mobile )?number) off {_STOP_CONTACT_LIST}|"
     rf"opt out(?: of (?:these )?{_CONTACT})?|unsubscribe(?: me)?)"
     r"(?: (?:ever again|again|anymore|any more|from now on|please|thanks|now|"
     r"on whatsapp|about (?:this|my|the) (?:order|delivery|parcel))){0,3}"
@@ -82,10 +82,15 @@ _HINGLISH_STOP_FIRST = re.compile(
     rf"(?:please )?bandh? (?:karo|kro|kar do|kar dijiye|kijiye) "
     rf"(?:(?:ye|yeh|ye wale|yeh wale) )?{_CONTACT}(?: please)?"
 )
+_HINDI_CONTACT = r"(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|नोटिफिकेशन)"
 _HINDI_STOP = re.compile(
-    r"(?<!\S)(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|नोटिफिकेशन) (?:"
+    rf"(?<!\S){_HINDI_CONTACT} (?:"
     r"(?:मत|न|ना) (?:करो|करना|करें|कीजिए|भेजो|भेजना|भेजें|भेजिए)|"
     r"(?:(?:करना|भेजना) )?बंद (?:करो|करें|कर दो|कर दीजिए|कीजिए)|नहीं चाहिए)(?!\S)"
+)
+_HINDI_NO_MORE = re.compile(
+    rf"(?:(?:कृपया|अब|दोबारा|मुझे|मेरे (?:फोन )?नंबर पर|कोई|और) ){{0,6}}"
+    rf"{_HINDI_CONTACT} नहीं (?:भेजना|भेजें|भेजिए|भेजो)(?: कृपया)?"
 )
 _TAMIL_CONTACT = r"(?:மெசேஜ்|மெசேஜ்கள்|மேசேஜ்|செய்தி|செய்திகள்|குறுஞ்செய்தி|குறுஞ்செய்திகள்|எஸ்எம்எஸ்)"
 _TAMIL_STOP = re.compile(
@@ -94,7 +99,8 @@ _TAMIL_STOP = re.compile(
     r"(?:அனுப்புவதை )?நிறுத்துங்கள்)(?!\S)"
 )
 _TAMIL_DO_NOT_MESSAGE = re.compile(
-    rf"(?:(?:தயவுசெய்து|எனக்கு|இனி) ){{0,3}}{_TAMIL_CONTACT} (?:செய்யாதீர்கள்|செய்யாதீங்க|செய்யாதே)"
+    rf"(?:(?:தயவுசெய்து|எனக்கு|இனி|என் எண்ணுக்கு|எனது எண்ணுக்கு) ){{0,3}}{_TAMIL_CONTACT} "
+    r"(?:செய்யாதீர்கள்|செய்யாதீங்க|செய்யாதே|அனுப்பக்கூடாது|அனுப்பக் கூடாது)"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று", "இன்றே"),
@@ -205,7 +211,7 @@ def _opt_out(text: str, words: str) -> Intent | None:
         if (_HINGLISH_STOP.search(clause) or _HINGLISH_STOP_FIRST.fullmatch(clause)
                 or clause in {"stop bhejna", "stop bhejna band karo"}):
             return Intent("opt_out", "hinglish")
-        if _HINDI_STOP.search(clause):
+        if _HINDI_STOP.search(clause) or _HINDI_NO_MORE.fullmatch(clause):
             return Intent("opt_out", "hi")
         if _TAMIL_STOP.search(clause) or _TAMIL_DO_NOT_MESSAGE.fullmatch(clause):
             return Intent("opt_out", "ta")

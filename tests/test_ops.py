@@ -159,6 +159,34 @@ class DeskRoutes(RouteCase):
         self.assertEqual(self.api.post(url + "/reply", headers=HEADERS, json={"template": "reviewing"}).status_code, 200)
         self.assertEqual(self.api.get("/api/ops/cases").json()["metrics"]["contacted"], 1)
 
+    def test_resolved_only_counts_contacted_shipments(self):
+        from datetime import datetime, timedelta, timezone
+
+        from poll_ndrs import Report, save_reports
+
+        self.login()
+        attempted_at = datetime.now(timezone.utc) - timedelta(hours=4)
+        for awb, contacted, minutes in (("contacted", True, 20), ("untouched", False, 90)):
+            save_reports(self.db, self.account, [
+                Report(awb, awb, "Demo", awb, self.reason, 1, attempted_at, "en"),
+            ])
+            if contacted:
+                self.chat.start(awb)
+            (cid,) = self.db.execute("""
+                UPDATE ndr.conversations SET state='resolved', resolved_at=%s
+                WHERE account_ref=%s AND ndr_id=%s RETURNING id
+            """, (attempted_at + timedelta(minutes=minutes), self.account, awb)).fetchone()
+            self.db.execute("""
+                INSERT INTO ndr.actions
+                    (conversation_id, account_ref, awb, proposal_version, kind, request_body, status)
+                VALUES (%s,%s,%s,1,'reattempt','{}','succeeded')
+            """, (cid, self.account, awb))
+
+        response = self.api.get("/api/ops/cases")
+        self.assertEqual(response.status_code, 200)
+        metrics = response.json()["metrics"]
+        self.assertEqual((metrics["contacted"], metrics["resolved"], metrics["median_minutes"]), (1, 1, 20))
+
     def test_shipments_are_counted_once_and_later_return_excludes_rescue(self):
         from datetime import timedelta
 

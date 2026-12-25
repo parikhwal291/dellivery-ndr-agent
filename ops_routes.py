@@ -183,7 +183,7 @@ def logout(request: Request):
 
 
 def metrics(chat, since):
-    """Group by shipment. Exclude an opted-out write from delivery resolutions."""
+    """Count verified delivery outcomes only for shipments contacted in the window."""
     with chat.db.cursor(row_factory=dict_row) as rows:
         data = rows.execute("""
             WITH cohort AS (
@@ -197,7 +197,7 @@ def metrics(chat, since):
                     EXTRACT(EPOCH FROM (c.resolved_at - c.attempted_at))/60 AS minutes
                 FROM cohort JOIN ndr.actions a USING (awb)
                 JOIN ndr.conversations c ON c.id=a.conversation_id
-                WHERE a.account_ref=%s AND c.attempted_at >= %s
+                WHERE cohort.contacted AND a.account_ref=%s AND c.attempted_at >= %s
                     AND a.status='succeeded' AND a.kind<>'opt-out'
                 ORDER BY a.awb, COALESCE(c.resolved_at, a.created_at) DESC,
                     a.created_at DESC, a.idempotency_key DESC

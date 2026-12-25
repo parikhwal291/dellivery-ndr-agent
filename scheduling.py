@@ -64,7 +64,7 @@ _DATE_REPLY = re.compile(
     r"|" + "|".join(map(re.escape, WEEKDAYS)) + r")"
     r"(?: (?:ko|को|அன்று))?"
     r"(?:[ ,]+(?P<slot>" + "|".join(map(re.escape, _SLOT_WORDS)) + r"))?"
-    r"(?: (?:please|bhejo|bhejna|भेजो|भेजना|அனுப்புங்கள்))?[.!।]?"
+    r"(?:[ ,]+(?:please|bhejo|bhejna|भेजो|भेजना|அனுப்புங்கள்))?[.!।]?"
 )
 
 
