@@ -31,3 +31,41 @@ Run the offline message checks from the repository in PowerShell.
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m unittest tests.test_unfamiliar_messages tests.test_intents tests.test_scheduling
 ```
+
+## Hosted rehearsal
+
+- Render returned 200 for health and the desk screen. The desk returned 401 while signed out, and two independent sessions could sign in and load the case list. Both transcript columns were present in Neon.
+- One fictional timing request produced the expected live Gemini proposal. After redeploying the Day 4 build, the live demo also accepted “That works for me!” and resolved its simulated booking.
+- The first new test parcel in the configured account inherited an existing STOP block. Its TMS timeline stayed at zero bookings. Both signed-in Edge tabs showed the blocked case with takeover and reply hidden.
+- A separate, approved sandbox tenant handled the live booking on **28 December 2026, evening IST**. Both deployed judge requests worked. TMS counts were **0 before proposing, 0 before confirming, 1 after confirming and 1 after the second “yes.”** The second confirmation went to the eval message route and returned an empty message list.
+- With an approved temporary fictional case in Neon, the first Edge tab took over and the second showed desk ownership after refresh. A single typed reply appeared in both tabs and in the private customer chat. The next customer message produced no bot reply or TMS action. Both reminder deadlines were cleared. The fictional desk case and its related rows were removed afterward.
+
+### Verify the booked parcel again
+
+The isolated tenant key and parcel are in the ignored local `.env.render-isolated.json` file. Run this read-only check from the repository in PowerShell. It prints the count and slot while keeping the key and tracking number private.
+
+```powershell
+@'
+import json
+from pathlib import Path
+from tms_client import TMSClient
+
+record = json.loads(Path(".env.render-isolated.json").read_text(encoding="utf-8"))
+with TMSClient(record["key"]) as tms:
+    shipment = tms.shipment(record["awb"])
+
+count = sum(event.get("event") == "REATTEMPT_SCHEDULED" for event in shipment["timeline"])
+booked = shipment.get("next_attempt") or {}
+if count != 1 or (booked.get("date"), booked.get("slot")) != (record["date"], record["slot"]):
+    raise SystemExit("The recorded booking does not match the current TMS timeline.")
+print(f"Verified {count} TMS reattempt for {record['date']} {record['slot']} IST.")
+'@ | .\.venv\Scripts\python.exe -B -X utf8 -
+```
+
+## Day 5 submission checklist
+
+1. Freeze features. Finish the public README with the architecture, local setup, Render URL, judge route formats, evidence and current limits. Link the [evaluation report](evaluation.md) and the [discovery note](discovery.md).
+2. Check the public repository and Render's live revision. Review tracked files and Git history for credentials, pilot data and raw transcripts. Keep `.env`, the isolated booking record, the pilot pack and the ongoing AI log local. An earlier AI-log version appears in Git history and needs review before submission.
+3. From a fresh browser, open the homepage and `/health` and check the ops sign-in. Keep `EVAL_ENABLED=1` on the judge deployment. Reopen the completed synthetic case through the eval start route and send a repeat “yes” through the eval message route. Use the saved read-only TMS check to confirm the count stays at one.
+4. Rehearse a 15–20 minute walkthrough. Explain the five failure reasons, one safe multilingual booking, STOP, desk takeover and how a lost response is verified. For the wrong-reschedule role-play, show the confirmed slot and TMS timeline, explain the mistake to ops and describe how you would coordinate a correction.
+5. Submit the public GitHub URL, live Render URL and three lines describing the build. Submit early on 27 December IST, save the submission confirmation, and keep the live link available through 31 January.
