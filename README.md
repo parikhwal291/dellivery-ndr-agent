@@ -1,0 +1,105 @@
+# Dellivery NDR Rescue
+
+Dellivery’s operations desk follows up on failed deliveries by phone. This pilot gives customers a web chat to correct an address, choose a new delivery slot, switch from cash on delivery to prepaid, or decline a parcel. It supports English, Hindi, Hinglish and Tamil. The desk can see the conversation, check what happened and take over.
+
+India AI Open · FDE Build round · Solo project
+
+[Live demo](https://dellivery-ndr-agent-xta7.onrender.com/) · [Delivery desk](https://dellivery-ndr-agent-xta7.onrender.com/ops) · [Health check](https://dellivery-ndr-agent-xta7.onrender.com/health)
+
+## Try it in two minutes
+
+1. Open the **Live demo** and choose **Delivery on another day**. Select your language.
+2. Pick an offered day and **Evening**. Check that the assistant repeats the proposed day and slot before any simulated change.
+3. Confirm with the positive quick reply. In Hinglish, you can also type `chalega, kar dijiye`. The status changes to **Update verified**.
+4. Start a **New demo** in the same scenario and pick another offered day. When asked for a time slot, type `STOP`. The app acknowledges once and closes the composer.
+
+Use fictional details. The public demo simulates the transport system. The desk requires a password. The first page load can take about a minute if the free web service has gone idle.
+
+## How it works
+
+A non-delivery report (NDR) records a failed delivery attempt. The transport management system (TMS) stores shipments, delivery changes and their history.
+
+```mermaid
+flowchart LR
+    A[TMS sandbox] -->|Read open reports| B[FastAPI conversation service]
+    C[Customer web chat] <-->|Replies and confirmations| B
+    B -->|Apply and verify confirmed changes| A
+    B <-->|Save and load state| D[(Neon Postgres)]
+    E[Signed-in operations desk] <-->|Review and take over| B
+    B <-->|Approved timing hints only| F[Optional Gemini adapter]
+```
+
+- **Five opening flows.** The first question depends on why the delivery failed. The app handles unreachable customers, address issues, requests for a later delivery, refusals, and cash unavailability. Address changes check pincode serviceability. Reattempts must be between today and three days ahead in India Standard Time, with Sundays excluded.
+- **Confirmation before a write.** The app stores the proposed change and waits for a clear yes. It saves an idempotency key, a unique identifier it reuses on retries so the TMS can recognize the same write. If the TMS loses its reply, the app checks the shipment and its timeline. Until the change is verified, the customer sees that it is still being confirmed.
+- **Desk and reminders.** The app polls open reports and can start chats for newly discovered eligible reports after a configured start time. The desk shares the private link. After 30 minutes of silence, the app saves one reminder in the chat. After 60 minutes it hands the case to the desk. The desk can filter cases, inspect the timeline, take over and reply.
+- **Privacy and STOP.** STOP saves a local contact block first, acknowledges once and sends the opt-out to the TMS. The block survives restart and prevents further bot messages, reminders and desk replies while any TMS retry is pending. The app masks shared history and keeps original customer replies in the signed-in desk view. Typed desk replies are also delivered to the intended private chat. Recognized refund, discount and free-delivery promises are blocked.
+- **Model and hosting.** Local rules handle clear replies. Optional Gemini 3.5 Flash-Lite receives only reviewed timing signals and proposed dates. The app checks the result and gets confirmation separately. Address text and unclear personal details stay local. On provider failure the app asks a focused question or hands off. FastAPI and plain HTML, CSS and JavaScript run on Render Free, with Neon Free Postgres for state. `/health` checks the web process without waking Neon or calling Gemini or the TMS.
+
+## Run locally
+
+Use Python 3.13 and PowerShell from the repository root.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+The homepage preview and `/health` run without secrets. To send messages in the demo, set `DATABASE_URL` to your own Neon connection string in a local, ignored `.env` file. For a fresh database, create the tables once.
+
+```powershell
+.\.venv\Scripts\python.exe setup_database.py --apply
+```
+
+Start the local app and open [the local demo](http://127.0.0.1:8000/).
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+| Setting | When to use it |
+| --- | --- |
+| `DATABASE_URL` | Sending demo messages, using the desk, or running the judge routes |
+| `TMS_API_KEY` | Importing sandbox reports and using the desk or private chat links |
+| `DESK_PASSWORD` | Desk login. Use a unique password of at least 24 characters. |
+| `EVAL_ENABLED=1` | Enable judge routes. The start request supplies its own sandbox key. |
+| `POLLING_ENABLED=1`, `AUTO_OPEN_FROM` | Import reports and start eligible new chats from a fixed timestamp with a time zone |
+| `GEMINI_ENABLED=1`, `GEMINI_API_KEY` | Optional model assistance with an explicitly verified free-tier project |
+
+See the [deployment guide](docs/deployment.md) for Render setup, existing database upgrades, monitoring, and the complete configuration. Keep the `.env` file, pilot pack and private chat links out of the public repo.
+
+## Judge routes
+
+The hosted judge routes are enabled. Use your sandbox key and a fictional parcel. Unlike the public demo, confirmed actions here write to the supplied sandbox tenant.
+
+| Request | JSON body | JSON response |
+| --- | --- | --- |
+| `POST /api/eval/conversations` | `{"awb":"<sandbox tracking number>","tms_api_key":"<sandbox key>"}` | `{"conversation_id":"<id>","messages":[{"text":"<reply>"}]}` |
+| `POST /api/eval/conversations/{id}/messages` | `{"text":"<customer message>"}` | `{"messages":[{"text":"<reply>"}]}` |
+
+The second route returns after the action and its bounded verification attempts. `{"messages":[]}` means the assistant has nothing to send, including after a repeated confirmation on a resolved booking. After an app restart, call the start route again with the same parcel and key.
+
+## Evidence and tests
+
+| Check | Result |
+| --- | --- |
+| Supplied conversations | 300/300 expected outcomes across the four languages using a fake TMS, with Gemini disabled |
+| Lost successful responses | All 224 simulated writes verified by reading back the result |
+| Day 5 fresh messages | 16/20 before fixes and 20/20 after, including STOP, confirmation and date corrections |
+| Hosted sandbox booking | Both judge routes returned HTTP 200. One repeat `yes` left the TMS booking count at one. |
+
+Run the offline Python and JavaScript checks from the repository root. Database-dependent Python tests are skipped by default. The JavaScript tests use Node.js.
+
+```powershell
+$env:RUN_NEON_TESTS = '0'
+.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -q
+node --test tests/test_ops_visibility.js tests/test_ui_usability.js
+```
+
+The replay uses the separate pilot pack. See the [discovery note](docs/discovery.md), [evaluation report](docs/evaluation.md), [replay results and command](docs/eval_report.md), and [Render checklist](docs/render-checklist.md).
+
+## Pilot limits
+
+- The desk shares links manually. Reminders appear in the web chat. The pilot has no WhatsApp delivery or outbound calls.
+- The desk reports **provisional rescues**, meaning confirmed delivery changes on contacted shipments whose latest verified action is a delivery change. Actual reattempt success, return rate and cost per completed rescue need delivery and spending data from a rollout.
+- Prepaid changes update the TMS payment mode. The app does not collect payment. The desk uses a shared login and the pilot has no per-brand policies.
+- Free service sleep and quotas can delay processing. The desk pauses scheduled refresh when its tab is hidden. Keep usage within the free tiers and use fictional data in the demo. See the [plan’s free-tier limits](docs/plan.md#free-tier-limits-and-risks).
