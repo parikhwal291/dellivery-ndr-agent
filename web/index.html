@@ -28,8 +28,13 @@
 <h1 id="title">Delivery attempted</h1>
 <p id="description">We couldn't reach you. Tell us when to try again.</p>
 <div id="settings">
+<label for="demo-brand">Fictional brand</label>
+<select id="demo-brand" aria-label="Fictional brand">
+<option value="friendly">Friendly brand</option>
+<option value="formal">Formal brand</option>
+</select>
 <label for="reason">Demo scenario</label>
-<select id="reason">
+<select id="reason" aria-label="Demo scenario">
 <option value="CUSTOMER_NOT_REACHABLE">Customer unreachable</option>
 <option value="FUTURE_DELIVERY_REQUESTED">Delivery on another day</option>
 <option value="ADDRESS_ISSUE">Address correction</option>

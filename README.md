@@ -15,6 +15,8 @@ India AI Open · FDE Build round · Solo project
 
 Use fictional details. The public demo simulates the transport system. The desk requires a password. The first page load can take about a minute if the free web service has gone idle.
 
+To compare brand policies, choose **Cash payment unavailable**. The **Friendly brand** uses a casual greeting, supports all four languages and offers prepaid. The **Formal brand** uses a formal greeting, offers English and Hindi, and keeps cash on delivery. Try typing `pay online` with the Formal brand selected. The app asks you to reschedule instead, and STOP still works in all four languages.
+
 ## How it works
 
 A non-delivery report (NDR) records a failed delivery attempt. The transport management system (TMS) stores shipments, delivery changes and their history.
@@ -101,5 +103,5 @@ The replay uses the separate pilot pack. See the [discovery note](docs/discovery
 
 - The desk shares links manually. Reminders appear in the web chat. The pilot has no WhatsApp delivery or outbound calls.
 - The desk reports **provisional rescues**, meaning confirmed delivery changes on contacted shipments whose latest verified action is a delivery change. Actual reattempt success, return rate and cost per completed rescue need delivery and spending data from a rollout.
-- Prepaid changes update the TMS payment mode. The app does not collect payment. The desk uses a shared login and the pilot has no per-brand policies.
+- Prepaid changes update the TMS payment mode. The app does not collect payment. The desk uses a shared login. Brand policies are configured in [brand_policy.py](brand_policy.py), with two fictional profiles and existing defaults for other brands.
 - Free service sleep and quotas can delay processing. The desk pauses scheduled refresh when its tab is hidden. Keep usage within the free tiers and use fictional data in the demo. See the [plan’s free-tier limits](docs/plan.md#free-tier-limits-and-risks).

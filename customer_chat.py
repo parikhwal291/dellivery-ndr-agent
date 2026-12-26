@@ -8,6 +8,7 @@ from pathlib import Path
 import secrets
 from threading import Lock
 import time
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -16,6 +17,7 @@ from pydantic import BaseModel, Field
 import psycopg
 
 from address_flow import FIELDS, PROMPTS
+from brand_policy import DEMO_BRANDS, policy_for
 from conversations import Conversations
 from eval_routes import Reply, database, latest_report
 from intents import interpret_reply
@@ -120,6 +122,7 @@ class DemoParcel:
 class Demo(BaseModel):
     reason: str
     language: str
+    brand: Literal["friendly", "formal"] = "friendly"
 
 
 class Turn(Reply):
@@ -131,10 +134,13 @@ def dates():
 
 
 @router.get("/api/chat/preview")
-def preview(reason: str, language: str):
+def preview(reason: str, language: str, brand: Literal["friendly", "formal"] = "friendly"):
     if reason not in QUESTIONS or language not in GREETINGS:
         raise HTTPException(400)
-    return {"opening": opening_message(reason, language, DEMO_REMARK), "dates": dates()}
+    demo_brand = DEMO_BRANDS[brand]
+    policy = policy_for(demo_brand)
+    return {"opening": opening_message(reason, language, DEMO_REMARK, brand=demo_brand), "dates": dates(),
+            "language": policy.language(language), "languages": policy.languages, "prepaid": policy.prepaid}
 
 
 def snapshot(chat, cid):
@@ -143,7 +149,8 @@ def snapshot(chat, cid):
         history = chat.history(cid, show_operator=True)
     items = [{"id": str(m.id), "sender": m.sender, "text": m.operator_text or m.masked_text,
               "time": m.created_at.isoformat()} for m in history]
-    lang = case.language or "en"
+    policy = policy_for(case.brand)
+    lang = policy.language(case.language)
     draft = case.draft
     # A masked address in the database must never become a blind confirmation.
     if (case.agent_can_reply and case.state == "confirming" and draft.get("kind") == "address"
@@ -155,6 +162,8 @@ def snapshot(chat, cid):
         items[-1]["text"] == question[lang] for question in TIMING_QUESTIONS.values()))
     return dict(messages=items, language=lang, reason=case.reason_code, dates=dates(),
                 state="blocked" if case.blocked else case.state, version=case.proposal_version,
+                languages=policy.languages, prepaid=policy.prepaid,
+                brand="formal" if case.brand == DEMO_BRANDS["formal"] else "friendly",
                 topic="reattempt" if timing else draft.get("kind"),
                 needs_slot=bool(body.get("date") and not body.get("slot")),
                 next_check=case.reminder_due_at or case.handoff_due_at)
@@ -173,7 +182,8 @@ def demo(body: Demo, request: Request):
         _starts.append(now)
     token = "demo." + secrets.token_urlsafe(32)
     account, _, _ = access(token)
-    report = Report("demo", "demo", "Demo", "fictional", body.reason, 1,
+    brand = DEMO_BRANDS[body.brand]
+    report = Report("demo", "demo", brand, "fictional", body.reason, 1,
                     datetime.now(timezone.utc), body.language)
     row = {"reason_code": body.reason, "courier_remark": DEMO_REMARK,
            "address": {"line1": "8 Example Street", "city": "Chennai", "landmark": "Demo Park"}}

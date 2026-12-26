@@ -3,8 +3,9 @@ from dataclasses import dataclass
 
 from psycopg.types.json import Jsonb
 
+from brand_policy import policy_for
 from intents import repeat_proposal, return_reason
-from openings import QUESTIONS
+from openings import COD_RESCHEDULE, QUESTIONS
 
 
 CONFIRM = {
@@ -67,12 +68,17 @@ def choice_step(case, text, intent):
     """Only a clear yes to an existing proposal authorises the exact saved action."""
     if not case.agent_can_reply:
         return None
-    language = intent.language or case.language or "en"
+    policy = policy_for(case.brand)
+    language = policy.language(intent.language or case.language)
     if intent.kind == "payment_claim":
         return Choice(language, {}, "handoff", PAYMENT_REVIEW[language])
     online_choice = case.reason_code == "COD_NOT_READY" and text.strip().casefold() in {
         "online", "online please", "ऑनलाइन", "ஆன்லைன்",
     }
+    active = case.draft.get("kind")
+    prepaid_allowed = policy.allows("payment-mode")
+    if not prepaid_allowed and (intent.kind == "prepaid" or online_choice):
+        return Choice(language, {}, "waiting", COD_RESCHEDULE[language])
     if intent.kind in ("prepaid", "rto") or online_choice:
         if intent.kind == "prepaid" or online_choice:
             draft = {"kind": "payment-mode", "body": {"mode": "prepaid"}}
@@ -80,8 +86,9 @@ def choice_step(case, text, intent):
             draft = {"kind": "rto", "body": {"reason": return_reason(text)}}
         return Choice(language, draft, "confirming", CONFIRM[draft["kind"]][language])
 
-    active = case.draft.get("kind")
     if active in CONFIRM and case.state == "confirming":
+        if active == "payment-mode" and not prepaid_allowed:
+            return Choice(language, {}, "waiting", COD_RESCHEDULE[language])
         if intent.kind == "affirm":
             return Choice(language, case.draft, "confirming", None)
         if intent.kind == "language" or (intent.kind == "clarify" and repeat_proposal(text)):
@@ -91,7 +98,8 @@ def choice_step(case, text, intent):
     if not active and case.reason_code in ("COD_NOT_READY", "CUSTOMER_REFUSED"):
         if intent.kind in ("affirm", "deny", "language", "clarify"):
             # Both openings offer two options. "Yes" alone cannot select either one.
-            return Choice(language, {}, "waiting", QUESTIONS[case.reason_code][language])
+            questions = COD_RESCHEDULE if case.reason_code == "COD_NOT_READY" and not prepaid_allowed else QUESTIONS[case.reason_code]
+            return Choice(language, {}, "waiting", questions[language])
     return None
 
 

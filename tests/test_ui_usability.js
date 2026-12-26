@@ -11,7 +11,7 @@ const response = data => ({ok: true, json: async () => data});
 function browser(script, mocks) {
   const elements = new Map();
   const create = () => ({
-    value: "", children: [], dataset: {}, events: new Map(),
+    value: "", options: [], children: [], dataset: {}, events: new Map(),
     scrollTop: 0, scrollHeight: 0, clientHeight: 100, focusCount: 0,
     append(...children) { this.children.push(...children); },
     replaceChildren(...children) { this.children = children; },
@@ -62,6 +62,31 @@ test("chat keeps the reading position on refresh and follows the latest message 
     {id: "2", sender: "customer", text: "26/12", time: "2026-12-26T08:01:00Z"}]}));
   await settle();
   assert.equal(thread.scrollTop, thread.scrollHeight);
+});
+
+test("switching the demo brand updates language options and hides disallowed prepaid", async () => {
+  const brands = [];
+  const element = browser("web/chat.js", {
+    location: {hash: ""}, sessionStorage: {getItem: () => "", removeItem() {}},
+    async fetch(path) {
+      const profile = new URL(path, "http://localhost").searchParams.get("brand");
+      brands.push(profile);
+      const formal = profile === "formal";
+      return response({opening: "Choose another time", language: "en", dates: ["26/12"],
+                       languages: formal ? ["en", "hi"] : ["en", "hi", "ta"], prepaid: !formal});
+    },
+  });
+  element("reason").value = "COD_NOT_READY";
+  element("language").options = [{value: "en"}, {value: "hi"}, {value: "ta"}];
+  await settle();
+  assert.deepEqual(element("actions").children.map(button => button.textContent), ["Pay online", "26/12"]);
+
+  element("demo-brand").value = "formal";
+  element("demo-brand").onchange();
+  await settle();
+  assert.equal(brands.at(-1), "formal");
+  assert.equal(element("language").options[2].disabled, true);
+  assert.deepEqual(element("actions").children.map(button => button.textContent), ["26/12"]);
 });
 
 test("selecting a desk case on a narrow screen opens its detail and preserves a draft on reselection", async () => {

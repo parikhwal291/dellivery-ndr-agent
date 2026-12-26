@@ -8,6 +8,7 @@ import psycopg
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
+from brand_policy import policy_for
 from intents import interpret_reply
 from openings import GREETINGS, opening_message
 from privacy import protect
@@ -27,6 +28,7 @@ class Conversation:
     contacted_at: datetime | None
     reminder_due_at: datetime | None
     handoff_due_at: datetime | None
+    brand: str = ""
 
     @property
     def agent_can_reply(self) -> bool:
@@ -58,7 +60,7 @@ class Conversations:
             SELECT c.id, c.reason_code, c.language, c.state, c.operator_id,
                    EXISTS (SELECT 1 FROM ndr.opt_outs o
                            WHERE o.account_ref = s.account_ref AND o.customer_ref = s.customer_ref) AS blocked,
-                   c.draft, c.proposal_version, c.contacted_at, c.reminder_due_at, c.handoff_due_at
+                   c.draft, c.proposal_version, c.contacted_at, c.reminder_due_at, c.handoff_due_at, s.brand
             FROM ndr.conversations c JOIN ndr.shipments s USING (account_ref, awb)
             WHERE c.account_ref = %s AND c.id = %s
         """
@@ -97,7 +99,8 @@ class Conversations:
             if case.state != "new" or case.operator_id is not None or case.blocked:
                 return case.id, None
 
-            text = opening_message(case.reason_code, case.language, courier_remark)
+            text = opening_message(case.reason_code, case.language, courier_remark, brand=case.brand)
+            language = policy_for(case.brand).language(case.language) if case.language else None
             if text is None:
                 self.db.execute("UPDATE ndr.conversations SET state = 'handoff' WHERE id = %s", (case.id,))
                 self._event(case.id, "unknown_reason_handoff")
@@ -109,11 +112,11 @@ class Conversations:
             """, (case.id, text))
             self.db.execute("""
                 UPDATE ndr.conversations
-                SET state = 'waiting', contacted_at = now(), draft = %s,
+                SET state = 'waiting', contacted_at = now(), draft = %s, language = %s,
                     reminder_due_at = now() + interval '30 minutes',
                     handoff_due_at = now() + interval '60 minutes'
                 WHERE id = %s
-            """, (Jsonb(initial_draft or {}), case.id))
+            """, (Jsonb(initial_draft or {}), language, case.id))
             self._event(case.id, "opening_created")
             return case.id, text
 

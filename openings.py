@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+from brand_policy import DEFAULT, policy_for
 from tms_client import IST
 
 
@@ -10,6 +11,18 @@ GREETINGS = {
     "hi": "नमस्ते, हम Dellivery से हैं।",
     "hinglish": "Namaste, hum Dellivery se hain.",
     "ta": "வணக்கம், இது Dellivery.",
+}
+FORMAL_GREETINGS = {
+    "en": "Good day. This is the Dellivery service desk.",
+    "hi": "नमस्कार। यह Dellivery सहायता केंद्र है।",
+    "hinglish": "Namaskar. Yeh Dellivery ka sahayata kendra hai.",
+    "ta": "வணக்கம். இது Dellivery சேவை மையம்.",
+}
+COD_RESCHEDULE = {
+    "en": "Online payment is unavailable for this parcel. Please choose another delivery date and time.",
+    "hi": "इस पार्सल के लिए ऑनलाइन भुगतान उपलब्ध नहीं है। कृपया डिलीवरी की दूसरी तारीख और समय चुनें।",
+    "hinglish": "Is parcel ke liye online payment nahi hai. Kripya delivery ki doosri date aur time chunein.",
+    "ta": "இந்தப் பார்சலுக்கு ஆன்லைன் கட்டணம் கிடைக்காது. டெலிவரிக்கு வேறு தேதியையும் நேரத்தையும் தேர்ந்தெடுக்கவும்.",
 }
 
 QUESTIONS = {
@@ -77,9 +90,12 @@ def delivery_dates(today):
     return [day for day in delivery_window(today) if day.weekday() != 6]
 
 
-def opening_message(
-    reason_code: str, preferred_language: str | None, courier_remark: str | None = None
-) -> str | None:
+def opening_greeting(language, brand):
+    return (FORMAL_GREETINGS if policy_for(brand).formal else GREETINGS)[language]
+
+
+def opening_message(reason_code: str, preferred_language: str | None, courier_remark: str | None = None,
+                    *, brand: str = "") -> str | None:
     """Return a draft. An unknown failure reason needs desk review."""
     questions = QUESTIONS.get(reason_code)
     if questions is None:
@@ -89,14 +105,18 @@ def opening_message(
         questions = ADDRESS_QUESTIONS.get(remark, questions)
 
     preference = (preferred_language or "").strip().lower()
-    language = preference if preference in GREETINGS else "en"
+    policy = policy_for(brand)
+    language = policy.language(preference)
     question = questions[language]
+    if reason_code == "COD_NOT_READY" and not policy.allows("payment-mode"):
+        question = COD_RESCHEDULE[language]
     if reason_code == "FUTURE_DELIVERY_REQUESTED":
         today = datetime.now(IST).date()
         dates = ", ".join(day.strftime("%d/%m") for day in delivery_dates(today))
         question = question.format(dates=dates)
 
-    text = f"{GREETINGS[language]} {question}"
-    if preference not in GREETINGS:
-        text += "\nReply in English, हिंदी, Hinglish or தமிழ்."
+    text = f"{opening_greeting(language, brand)} {question}"
+    if preference not in policy.languages:
+        text += (f"\nReply in {policy.language_choices}." if policy.languages != DEFAULT.languages
+                 else "\nReply in English, हिंदी, Hinglish or தமிழ்.")
     return text

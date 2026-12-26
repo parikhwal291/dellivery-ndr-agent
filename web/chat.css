@@ -18,7 +18,7 @@ aside{width:32%;flex-shrink:0}.art img{width:100%;display:block}
 h1{font-size:clamp(22px,2vw,27px);line-height:1.22;letter-spacing:-.7px;margin:14px 0 9px}
 p{color:var(--sub);font-size:15px}#settings{margin-top:24px;border-top:1px solid var(--line);padding-top:20px}
 #settings label{font-size:13px;font-weight:650}select{border:1px solid #dbd9e8;background:white;border-radius:10px;font-size:14px;font-weight:550}
-#reason{width:100%;padding:10px 7px;margin:7px 0 13px}.note{font-size:13px}
+#reason,#demo-brand{width:100%;padding:10px 7px;margin:7px 0 13px}.note{font-size:13px}
 .chat{flex:1;min-width:0;display:flex;flex-direction:column;height:clamp(575px,calc(100dvh - 174px),780px)}
 .bar,footer,form,.language{display:flex;align-items:center}
 .bar{padding:20px 24px;gap:13px;border-bottom:1px solid var(--line)}
@@ -50,7 +50,8 @@ aside,.chat{width:100%;border:0;border-radius:0;box-shadow:none}
 aside{background:#eeeaff}.art,.eyebrow,#description,#settings label,.note{display:none}
 .summary{display:flex;align-items:center;justify-content:space-between;padding:9px 15px;gap:8px}
 h1{margin:0;font-size:15px;letter-spacing:0}#settings{padding:0;margin:0;border:0;max-width:52%}
-#reason{margin:0;font-size:12px;padding:7px 4px}
+#reason,#demo-brand{margin:0;font-size:12px;padding:7px 4px}
+#demo-brand{margin-bottom:4px}
 .chat{min-height:0}.bar{padding:12px;gap:6px}.avatar img{width:34px}.identity strong{font-size:14px}small{font-size:11px}
 .language select{font-size:13px;padding:7px 2px 7px 6px}.language svg{display:none}#refresh{padding:6px}
 #thread{padding:14px}.bubble{font-size:15px;max-width:92%;padding:11px 14px 7px}#actions{padding:10px 12px;gap:6px}#actions button{font-size:13px;padding:7px 11px}

@@ -1,8 +1,15 @@
 """Local policy replies take precedence over proposals and shipment writes."""
-from openings import GREETINGS, opening_message
+from brand_policy import policy_for
+from openings import opening_greeting, opening_message
 
 
 TEXT = {
+    "brand_language": {
+        "en": "Please choose one of these languages for this delivery: {languages}.",
+        "hi": "इस डिलीवरी के लिए इनमें से किसी भाषा में जवाब दें: {languages}।",
+        "hinglish": "Is delivery ke liye inmein se ek language mein reply karein: {languages}.",
+        "ta": "இந்த டெலிவரிக்கு இவற்றில் ஒரு மொழியில் பதிலளிக்கவும்: {languages}.",
+    },
     "handoff": {
         "en": "I've passed this to the delivery desk. A person can help you here.",
         "hi": "मैंने यह मामला डिलीवरी टीम को भेज दिया है। टीम का कोई सदस्य यहाँ आपकी मदद कर सकता है।",
@@ -88,10 +95,13 @@ def safety_reply(chat, case, language, kind, *, label=None, raw_text=None):
         language = language or current.language or "en"
         answer = TEXT.get(kind, {}).get(language, "")
         state = {"handoff": "handoff", "close_politely": "closed"}.get(kind, "waiting")
-        if kind == "clarification" and label in QUESTIONS:
+        if kind == "brand_language":
+            answer = answer.format(languages=policy_for(current.brand).language_choices)
+        elif kind == "clarification" and label in QUESTIONS:
             answer = QUESTIONS[label][language]
         elif state == "waiting":
-            prompt = opening_message(current.reason_code, language).removeprefix(GREETINGS[language])
+            prompt = opening_message(current.reason_code, language, brand=current.brand).removeprefix(
+                opening_greeting(language, current.brand))
             answer = (answer + prompt).strip()
         turn = chat.record_reply(case.id, masked_text="[CUSTOMER REQUEST]", language=language, raw_text=raw_text)
         if not turn or not chat.record_question(case.id, reply_to=turn, masked_text=answer):

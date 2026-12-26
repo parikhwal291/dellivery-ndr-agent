@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-const reason = el("reason"), language = el("language"), input = el("message");
+const reason = el("reason"), language = el("language"), input = el("message"), brand = el("demo-brand");
 const scenarios = {
   CUSTOMER_NOT_REACHABLE: ["Delivery attempted", "We couldn't reach you. Tell us when to try again."],
   FUTURE_DELIVERY_REQUESTED: ["Choose another day", "Pick a date and time for your next delivery."],
@@ -61,7 +61,7 @@ function quickReplies(w) {
   if (data.topic === "address" || data.reason === "ADDRESS_ISSUE")
     return !privateChat && data.messages.length === 1 ? ["600001"] : [];
   if (data.reason === "CUSTOMER_REFUSED") return [w[13], w[3]];
-  if (data.reason === "COD_NOT_READY") return [w[2], ...data.dates];
+  if (data.reason === "COD_NOT_READY") return data.prepaid === false ? data.dates : [w[2], ...data.dates];
   if (data.reason === "FUTURE_DELIVERY_REQUESTED") return data.dates;
   return [w[13], w[3]];
 }
@@ -76,6 +76,8 @@ function render({followLatest = false} = {}) {
   const scrollTop = thread.scrollTop;
   const nearLatest = thread.scrollHeight - thread.clientHeight - scrollTop <= 24;
   language.value = data.language;
+  for (const option of language.options) option.disabled = data.languages ? !data.languages.includes(option.value) : false;
+  if (data.brand) brand.value = data.brand;
   reason.value = data.reason;
   [el("title").textContent, el("description").textContent] = scenarios[data.reason];
   el("status").textContent = states[data.state] || "Delivery support";
@@ -147,9 +149,10 @@ function remember() {
 function refresh() {
   return run(async () => {
     if (!token) {
-      const args = new URLSearchParams({reason:reason.value, language:language.value});
+      const args = new URLSearchParams({reason:reason.value, language:language.value, brand:brand.value});
       const preview = await request("preview?" + args);
-      data = {reason:reason.value, language:language.value, state:"waiting", dates:preview.dates,
+      data = {reason:reason.value, language:preview.language, brand:brand.value, state:"waiting", dates:preview.dates,
+        languages:preview.languages, prepaid:preview.prepaid,
         messages:[{text:preview.opening, time:new Date().toISOString(), sender:"agent"}]};
     } else {
       data = await request("history", {});
@@ -161,7 +164,7 @@ async function send(text) {
   if (!text.trim() || !data || busy) return;
   await run(async () => {
     if (!token) {
-      data = await request("demo", {reason:data.reason, language:data.language});
+      data = await request("demo", {reason:data.reason, language:data.language, brand:data.brand});
       token = data.token;
       remember();
     }
@@ -190,6 +193,7 @@ el("desk").onclick = () => send(words[data.language][9]);
 el("refresh").onclick = refresh;
 el("restart").onclick = reset;
 reason.onchange = reset;
+brand.onchange = reset;
 language.onchange = () => token ? send(({en:"English",hi:"Hindi",hinglish:"Hinglish",ta:"Tamil"})[language.value]) : refresh();
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearTimeout(timer);

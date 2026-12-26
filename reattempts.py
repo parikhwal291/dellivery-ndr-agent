@@ -7,6 +7,7 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
+from brand_policy import policy_for
 from tms_client import (
     MAX_ATTEMPTS, TMSClient, TMSError, TMSRejected, WriteUnverified,
     check_delivery_window, validate_action,
@@ -40,7 +41,7 @@ class ConfirmedWrite:
         row = self.db.execute("""
             SELECT c.awb, c.state, c.proposal_version, c.draft, c.operator_id,
                    EXISTS (SELECT 1 FROM ndr.opt_outs o
-                           WHERE o.account_ref = s.account_ref AND o.customer_ref = s.customer_ref)
+                           WHERE o.account_ref = s.account_ref AND o.customer_ref = s.customer_ref), s.brand
             FROM ndr.conversations c JOIN ndr.shipments s USING (account_ref, awb)
             WHERE c.account_ref = %s AND c.id = %s FOR UPDATE OF c, s
         """, (self.account, conversation_id)).fetchone()
@@ -56,7 +57,7 @@ class ConfirmedWrite:
         """Call only after explicit confirmation of this exact proposal version."""
         self._require_idle_connection()
         with self.db.transaction():
-            awb, state, current, draft, operator, blocked = self._case(conversation_id)
+            awb, state, current, draft, operator, blocked, brand = self._case(conversation_id)
             if current != version:
                 raise BookingConflict("The customer needs to confirm the latest proposal.")
             existing = self.db.execute("""
@@ -66,7 +67,7 @@ class ConfirmedWrite:
             if existing:
                 key = existing[0]
             else:
-                if (state != "confirming" or blocked or operator
+                if (state != "confirming" or blocked or operator or not policy_for(brand).allows(self.kind)
                         or draft.get("kind") != self.kind):
                     raise BookingConflict("Confirmation does not match an active proposal.")
                 body = draft["body"]
@@ -96,8 +97,8 @@ class ConfirmedWrite:
 
     def _begin_attempt(self, key, conversation_id, count, *, replay=False):
         with self.db.transaction():
-            _, state, _, _, operator, blocked = self._case(conversation_id)
-            if blocked or operator or state != "pending":
+            _, state, _, _, operator, blocked, brand = self._case(conversation_id)
+            if blocked or operator or state != "pending" or not policy_for(brand).allows(self.kind):
                 raise BookingConflict("Automatic booking paused for this case.")
             if replay:
                 return
@@ -208,7 +209,7 @@ class Reattempts(ConfirmedWrite):
         check_delivery_window(validate_action("reattempt", body))
         draft = {"kind": "reattempt", "body": body}
         with self.db.transaction():
-            _, state, version, previous, operator, blocked = self._case(conversation_id)
+            _, state, version, previous, operator, blocked, _ = self._case(conversation_id)
             if blocked or operator or state not in ("new", "waiting", "confirming"):
                 raise BookingConflict("This case cannot accept a new proposal.")
             if state == "confirming" and previous == draft:

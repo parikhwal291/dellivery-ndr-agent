@@ -27,6 +27,11 @@ class PageTests(unittest.TestCase):
             for lang in ("en", "hi", "ta", "hinglish"):
                 res = api.get("/api/chat/preview?reason=ADDRESS_ISSUE&language=" + lang)
                 self.assertTrue(res.json()["opening"])
+            formal = api.get("/api/chat/preview?reason=COD_NOT_READY&language=ta&brand=formal").json()
+            self.assertEqual(formal["languages"], ["en", "hi"])
+            self.assertEqual(formal["language"], "en")
+            self.assertFalse(formal["prepaid"])
+            self.assertTrue(formal["opening"].startswith("Good day."))
             for token in ("", str(uuid4()), "demo.short", "private.fake"):
                 self.assertEqual(api.post("/api/chat/history", headers={"X-Chat-Token": token}).status_code, 403)
             db.assert_not_called()
@@ -51,8 +56,8 @@ class BrowserRoutes(RouteCase):
         self.model = self.api.app.state.model = Mock()
         self.model.choose.return_value = {"intent": "LATER", "date": None, "slot": None}
 
-    def demo(self, reason="CUSTOMER_NOT_REACHABLE", language="en"):
-        res = self.api.post("/api/chat/demo", json=dict(reason=reason, language=language))
+    def demo(self, reason="CUSTOMER_NOT_REACHABLE", language="en", brand="friendly"):
+        res = self.api.post("/api/chat/demo", json=dict(reason=reason, language=language, brand=brand))
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.headers = {"X-Chat-Token": data["token"]}
@@ -110,6 +115,22 @@ class BrowserRoutes(RouteCase):
             self.demo(reason, lang)
             self.assertEqual(self.turn(request)["state"], "confirming")
             self.assertEqual(self.turn(yes)["state"], "resolved")
+        self.remote_client.assert_not_called()
+
+    def test_formal_brand_rejects_payment_but_supports_reattempt_and_stop(self):
+        demo = self.demo("COD_NOT_READY", "ta", "formal")
+        self.assertEqual(demo["languages"], ["en", "hi"])
+        self.assertFalse(demo["prepaid"])
+        self.assertTrue(demo["messages"][0]["text"].startswith("Good day."))
+        for text in ("pay online", "yes", "தமிழ்"):
+            step = self.turn(text)
+            self.assertEqual(step["state"], "waiting")
+            self.assertEqual(step["language"], "en")
+        self.assertEqual(self.turn(demo["dates"][0] + " evening")["state"], "confirming")
+        result = self.turn("இனிமேல் எதுவும் அனுப்ப வேண்டாம்")
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(result["messages"][-1]["text"], ACK["ta"])
+        self.assertEqual(self.turn("yes")["messages"], result["messages"])
         self.remote_client.assert_not_called()
 
     def test_all_four_languages_and_stop(self):

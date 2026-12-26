@@ -1,6 +1,7 @@
 """Shared chat decisions. The caller supplies the authenticated TMS client and database."""
 from address_flow import address_step, initial_address, save_address_turn
 from booking_flow import booking_result
+from brand_policy import policy_for
 from gemini import validated_timing
 from intents import interpret_reply
 from payment_returns import choice_step, save_choice
@@ -60,6 +61,9 @@ def respond(chat, client, opt_outs, cid, text, *, received_at, model=None, expec
         return None
 
     if case.agent_can_reply:
+        policy = policy_for(case.brand)
+        if intent.language and intent.language not in policy.languages:
+            return safety_reply(chat, case, policy.language(case.language), "brand_language", raw_text=raw_text)
         # Only the date parser can tell a displayed date from other numeric input.
         # A house number like 12/3 in an address conversation stays with that flow.
         explicit_date = (is_date_reply(text) and case.draft.get("kind") != "address"

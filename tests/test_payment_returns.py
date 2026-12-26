@@ -25,7 +25,7 @@ class ChoiceTests(unittest.TestCase):
                 self.assertIsNotNone(self.say("sure").question)
 
     def setUp(self):
-        self.case = SimpleNamespace(reason_code="COD_NOT_READY", language="en", draft={},
+        self.case = SimpleNamespace(reason_code="COD_NOT_READY", language="en", draft={}, brand="",
                                     state="waiting", agent_can_reply=True)
 
     def say(self, text):
