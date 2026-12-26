@@ -89,10 +89,13 @@ function drawList(data) {
     button.setAttribute("aria-pressed", item.id === selected);
     button.addEventListener("click", () => {
       if (mutating) return;
-      selected = item.id;
-      el("reply-text").value = "";
-      drawCase(null);
-      refresh();
+      if (selected !== item.id) {
+        selected = item.id;
+        el("reply-text").value = "";
+        drawCase(null);
+      }
+      if (!selectedCase) el("case-summary").textContent = "Loading conversation…";
+      refresh({showConversation: true});
     });
     tracking.append(button, node("small", item.brand + " · " + when.format(new Date(item.attempted_at))));
     row.append(tracking, node("td", reasons[item.reason_code] || item.reason_code),
@@ -142,7 +145,7 @@ function cancelRefresh() {
   refreshRequest?.abort();
   refreshRequest = null;
 }
-async function refresh(announce = false) {
+async function refresh({announcement = "", showConversation = false} = {}) {
   cancelRefresh();
   if (!signedIn || document.hidden || mutating) return;
   const request = refreshRequest = new AbortController();
@@ -158,11 +161,17 @@ async function refresh(announce = false) {
     if (refreshRequest !== request || document.hidden) return;
     drawList(list);
     drawCase(detail);
-    notice(announce ? "Cases refreshed." : "");
+    notice(announcement);
+    if (showConversation && detail && matchMedia("(max-width: 900px)").matches) {
+      el("detail-title").focus();
+    }
   } catch (error) {
     if (error.name === "AbortError" || refreshRequest !== request) return;
     if (error.status === 401) view(false);
     if (error.status === 404) { selected = null; drawCase(null); }
+    if (showConversation && selected && !selectedCase) {
+      el("case-summary").textContent = "Could not load the conversation. Select the shipment to retry.";
+    }
     notice(error.message, true);
   } finally {
     if (refreshRequest === request) {
@@ -203,7 +212,7 @@ el("logout").addEventListener("click", event => mutate(event.currentTarget, asyn
   view(false);
   notice("Signed out.");
 }));
-el("refresh").addEventListener("click", () => refresh(true));
+el("refresh").addEventListener("click", () => refresh({announcement: "Cases refreshed."}));
 for (const id of ["state", "reason", "days"]) el(id).addEventListener("change", () => { page = 1; refresh(); });
 el("previous").addEventListener("click", () => { page--; refresh(); });
 el("next").addEventListener("click", () => { page++; refresh(); });
@@ -216,7 +225,7 @@ function sendAction(button, verb, body) {
     await api("cases/" + target + "/" + verb, {method: "POST", body});
     sent = true;
   }).then(() => {
-    if (sent) refresh();
+    if (sent) refresh({announcement: verb === "reply" ? "Reply sent." : "You took over this case."});
     return sent;
   });
 }

@@ -16,6 +16,12 @@ const words = {
 };
 const states = {waiting:"Delivery support", confirming:"Awaiting confirmation", resolved:"Update verified",
   pending:"Checking your update", handoff:"With the delivery desk", closed:"Chat closed", blocked:"Opted out"};
+const activity = {
+  en: {loading: "Loading conversation…", sending: "Sending message…"},
+  hi: {loading: "बातचीत लोड हो रही है…", sending: "संदेश भेजा जा रहा है…"},
+  hinglish: {loading: "Chat load ho rahi hai…", sending: "Message bheja ja raha hai…"},
+  ta: {loading: "உரையாடல் ஏற்றப்படுகிறது…", sending: "செய்தி அனுப்பப்படுகிறது…"},
+};
 const fragment = location.hash.slice(1);
 if (fragment) {
   sessionStorage.removeItem("delivery.chat");
@@ -65,8 +71,10 @@ function node(tag, cls, text) {
   n.textContent = text;
   return n;
 }
-function render() {
+function render({followLatest = false} = {}) {
   const w = words[data.language], thread = el("thread");
+  const scrollTop = thread.scrollTop;
+  const nearLatest = thread.scrollHeight - thread.clientHeight - scrollTop <= 24;
   language.value = data.language;
   reason.value = data.reason;
   [el("title").textContent, el("description").textContent] = scenarios[data.reason];
@@ -98,7 +106,7 @@ function render() {
     button.onclick = () => send(value);
     el("actions").append(button);
   }
-  thread.scrollTop = thread.scrollHeight;
+  thread.scrollTop = followLatest || nearLatest ? thread.scrollHeight : scrollTop;
 }
 function schedule() {
   clearTimeout(timer);
@@ -107,16 +115,17 @@ function schedule() {
   const due = Date.parse(data.next_check) - Date.now();
   if (due > -5000) timer = setTimeout(refresh, Math.max(1000, due + 2500));
 }
-async function run(action) {
+async function run(action, {sending = false} = {}) {
   if (busy) return;
   busy = true;
   clearTimeout(timer);
   updateControls();
-  el("feedback").textContent = "Connecting…";
+  const labels = activity[data?.language || language.value] || activity.en;
+  el("feedback").textContent = sending ? labels.sending : labels.loading;
   try {
     await action();
     el("feedback").textContent = "";
-    render();
+    render({followLatest: sending});
   } catch (error) {
     const unavailable = ["403","410"].includes(error.message);
     const stale = error.message === "409";
@@ -163,7 +172,7 @@ async function send(text) {
     if (own.length === 1) local.set(own[0].id, text);
     input.value = "";
     if (data.state === "blocked") local.clear();
-  });
+  }, {sending: true});
   if (!input.disabled && matchMedia("(pointer:fine)").matches) input.focus();
 }
 function reset() {
