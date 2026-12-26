@@ -29,12 +29,14 @@ YES = {
     "theek hai", "thik hai", "haan theek hai", "haan thik hai", "ji theek hai", "ji thik hai",
     "theek hai ji", "thik hai ji", "ठीक है", "ठीक है जी", "हाँ ठीक है", "हां ठीक है", "जी ठीक है",
 }
+_HINGLISH_CONSENT = re.compile(r"chalega(?: (?:ji )?kar (?:dijiye|do))?")
 NO = {
     "no", "nope", "no thanks", "no thank you", "no please dont", "please dont", "not now",
     "nahi", "nahin", "nahi ji", "nahin ji", "ji nahi", "ji nahin", "abhi nahi", "bilkul nahi",
     "नहीं", "नही", "जी नहीं", "नहीं जी", "अभी नहीं", "बिल्कुल नहीं",
     "இல்லை", "வேண்டாம்", "இல்லை நன்றி", "வேண்டாம் நன்றி", "இப்போது வேண்டாம்",
 }
+_HINGLISH_DEFER = re.compile(r"(?:abhi )?rehne (?:do|dijiye)(?: abhi)?")
 NEGATIONS = (
     "not", "dont", "didnt", "cant", "cannot", "never", "no", "wont", "mat", "nahi", "nahin",
     "मत", "नहीं", "नही", "வேண்டாம்", "முடியாது", "வேண்டியதில்லை", "இல்லை",
@@ -82,6 +84,10 @@ _HINGLISH_STOP_FIRST = re.compile(
     rf"(?:please )?bandh? (?:karo|kro|kar do|kar dijiye|kijiye) "
     rf"(?:(?:ye|yeh|ye wale|yeh wale) )?{_CONTACT}(?: please)?"
 )
+_HINGLISH_NO_FURTHER_SENDS = re.compile(
+    r"(?:please )?(?:aage se|ab se) (?:mujhe )?kuch(?: bhi)? "
+    r"(?:mat|na) (?:bhejo|bhejna|bhejiye)(?: please)?"
+)
 _HINDI_CONTACT = r"(?:मैसेज|मेसेज|संदेश|एसएमएस|मैसेजेस|नोटिफिकेशन)"
 _HINDI_STOP = re.compile(
     rf"(?<!\S){_HINDI_CONTACT} (?:"
@@ -101,6 +107,10 @@ _TAMIL_STOP = re.compile(
 _TAMIL_DO_NOT_MESSAGE = re.compile(
     rf"(?:(?:தயவுசெய்து|எனக்கு|இனி|என் எண்ணுக்கு|எனது எண்ணுக்கு) ){{0,3}}{_TAMIL_CONTACT} "
     r"(?:செய்யாதீர்கள்|செய்யாதீங்க|செய்யாதே|அனுப்பக்கூடாது|அனுப்பக் கூடாது)"
+)
+_TAMIL_NO_FURTHER_SENDS = re.compile(
+    r"(?:தயவுசெய்து )?(?:இனி|இனிமேல்) (?:எனக்கு )?எதுவும் "
+    r"(?:அனுப்ப வேண்டாம்|அனுப்பாதீர்கள்|அனுப்பாதீங்க)"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று", "இன்றே"),
@@ -208,12 +218,15 @@ def _opt_out(text: str, words: str) -> Intent | None:
         clause = _clean(part)
         if _EN_STOP.fullmatch(clause):
             return Intent("opt_out", "en")
+        # For an unspecified object, require an explicit request about future sends.
         if (_HINGLISH_STOP.search(clause) or _HINGLISH_STOP_FIRST.fullmatch(clause)
+                or _HINGLISH_NO_FURTHER_SENDS.fullmatch(clause)
                 or clause in {"stop bhejna", "stop bhejna band karo"}):
             return Intent("opt_out", "hinglish")
         if _HINDI_STOP.search(clause) or _HINDI_NO_MORE.fullmatch(clause):
             return Intent("opt_out", "hi")
-        if _TAMIL_STOP.search(clause) or _TAMIL_DO_NOT_MESSAGE.fullmatch(clause):
+        if (_TAMIL_STOP.search(clause) or _TAMIL_DO_NOT_MESSAGE.fullmatch(clause)
+                or _TAMIL_NO_FURTHER_SENDS.fullmatch(clause)):
             return Intent("opt_out", "ta")
     return None
 
@@ -252,6 +265,10 @@ def interpret_reply(text: str, *, awaiting_pincode: bool = False) -> Intent:
 
     # A yes/no is a reply to the last question. Only the caller knows what was asked.
     hesitant = re.search(r"\?|\.{2,}", unicodedata.normalize("NFKC", text))
+    if _HINGLISH_CONSENT.fullmatch(words) and not hesitant:
+        return Intent("affirm", "hinglish")
+    if _HINGLISH_DEFER.fullmatch(words):
+        return Intent("deny", "hinglish")
     if words in YES and not hesitant:
         return Intent("affirm", language)
     if words in NO and not hesitant:
