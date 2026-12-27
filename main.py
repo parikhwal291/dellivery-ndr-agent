@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import customer_chat
 import ops_routes
+import demo_desk
 from eval_routes import router
 from gemini import configured_model
 from opt_out import RetryQueue
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
     app.state.sessions = {}
     app.state.accounts = set()
     app.state.desk = ops_routes.DeskSessions()
+    app.state.demo = demo_desk.DemoSessions()
     google_dns = os.getenv("NEON_GOOGLE_DNS") == "1"
     queue = app.state.retries = RetryQueue(google_dns=google_dns)
     outreach = app.state.outreach = OutreachQueue(google_dns=google_dns)
@@ -62,11 +64,16 @@ app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
 app.include_router(router)
 app.include_router(customer_chat.router)
 app.include_router(ops_routes.router)
+app.include_router(demo_desk.router)
 app.mount("/web", StaticFiles(directory=customer_chat.WEB), name="web")
 
 
 @app.middleware("http")
 async def eval_gate(request, call_next):
+    if request.url.path.startswith(demo_desk.PREFIX + "/"):
+        return await ops_routes.safe_response(request, call_next)
+    if demo_desk.HEADER in request.headers:
+        return JSONResponse({"detail": "Demo access only."}, status_code=403)
     if request.url.path.startswith("/api/chat/"):
         return await customer_chat.safe_response(request, call_next)
     if request.url.path.startswith("/api/ops/"):

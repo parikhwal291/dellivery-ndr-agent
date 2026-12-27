@@ -15,6 +15,7 @@ const senders = { customer: "Customer", agent: "Assistant", operator: "Delivery 
 const when = new Intl.DateTimeFormat("en-IN", {dateStyle: "short", timeStyle: "short", timeZone: "Asia/Kolkata"});
 let page = 1, selected = null, selectedCase = null, timer = null, signedIn = false;
 let refreshRequest = null, mutating = false;
+let demoToken = null;
 
 function node(tag, text, className) {
   const item = document.createElement(tag);
@@ -33,9 +34,13 @@ for (const [key, label] of Object.entries(reasons)) {
 }
 
 async function api(path, options = {}) {
-  const response = await fetch("/api/ops/" + path, {
-    credentials: "same-origin", cache: "no-store", method: options.method || "GET", signal: options.signal,
-    headers: options.method ? {"X-Desk-Request": "1", "Content-Type": "application/json"} : {},
+  const demo = options.startDemo || Boolean(demoToken);
+  const headers = {"X-Desk-Request": "1"};
+  if (options.method) headers["Content-Type"] = "application/json";
+  if (demoToken) headers["X-Demo-Desk"] = demoToken;
+  const response = await fetch((demo ? "/api/demo-desk/" : "/api/ops/") + path, {
+    credentials: demo ? "omit" : "same-origin", cache: "no-store", method: options.method || "GET",
+    signal: options.signal, headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   if (response.status === 204) return null;
@@ -49,6 +54,8 @@ async function api(path, options = {}) {
 }
 
 function view(active) {
+  if (!active) demoToken = null;
+  el("demo-info").hidden = !demoToken;
   signedIn = active;
   el("login").hidden = active;
   el("logout").hidden = !active;
@@ -122,6 +129,7 @@ function drawCase(data) {
   el("actions").hidden = !data?.active;
   el("takeover").hidden = Boolean(data?.owned);
   el("copy").hidden = !data?.chat_path;
+  el("simulate-stop").hidden = !demoToken || !data?.active;
   el("owned").hidden = !(data?.active && data.owned);
   el("reply").hidden = !(data?.active && data.owned);
   if (data && el("reply").hidden) el("reply-text").value = "";
@@ -198,6 +206,15 @@ async function mutate(button, action) {
   }
 }
 
+el("try-demo").addEventListener("click", async event => {
+  await mutate(event.currentTarget, async () => {
+    const session = await api("start", {method: "POST", startDemo: true});
+    demoToken = session.token;
+    el("password").value = "";
+    view(true);
+  });
+  if (signedIn) refresh();
+});
 el("login").addEventListener("submit", async event => {
   event.preventDefault();
   await mutate(event.submitter, async () => {
@@ -225,11 +242,15 @@ function sendAction(button, verb, body) {
     await api("cases/" + target + "/" + verb, {method: "POST", body});
     sent = true;
   }).then(() => {
-    if (sent) refresh({announcement: verb === "reply" ? "Reply sent." : "You took over this case."});
+    if (sent) refresh({announcement: verb === "stop" ? "Customer opted out. Replies blocked." :
+      verb === "reply" ? (demoToken ? "Demo reply saved." : "Reply sent.") : "You took over this case."});
     return sent;
   });
 }
 el("takeover").addEventListener("click", event => sendAction(event.currentTarget, "takeover"));
+el("simulate-stop").addEventListener("click", event => {
+  if (demoToken) sendAction(event.currentTarget, "stop");
+});
 el("template").addEventListener("change", () => {
   const writing = el("template").value === "";
   el("reply-field").hidden = !writing;

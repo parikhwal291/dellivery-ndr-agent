@@ -19,6 +19,12 @@ flowchart TD
 
 The diagram shows the private sandbox flow. The public demo uses a simulated TMS and an isolated account per session. The desk sees its configured sandbox account. Judge requests use the supplied key. The browser reaches Postgres only through the web service.
 
+## Public desk demo
+
+[Try Demo Desk](demo_desk.py) reuses the dashboard with a separate set of server routes under `/api/demo-desk/`. Each visit gets a random token held in page memory and five fictional cases held in server memory. Requests omit cookies. The server rejects the demo header on other routes and looks up case IDs only inside the visitor's session. Demo actions never open a database connection, create private links, call the TMS or use Gemini.
+
+Sign-out removes the session. Reloading loses the page token. Sessions expire after 30 minutes or a process restart. To bound memory, the process accepts up to 128 concurrent demos and limits conversation length. Simulated STOP closes the fictional case for that visit. The connected staff flow below keeps opt-outs in Postgres.
+
 ## From a failed delivery to a verified change
 
 1. **Find the report.** [The poller](poll_ndrs.py) reads open reports in pages of 50, following `next_page` until it is empty. It normally waits 20 minutes between scans. A repeated report maps to the same case. Automatic outreach requires a newly imported report with an attempt time at or after the fixed `AUTO_OPEN_FROM` start time. Older reports stay available for manual review.

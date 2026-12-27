@@ -13,7 +13,9 @@ India AI Open · FDE Build round · Solo project
 3. Confirm with the positive quick reply. In Hinglish, you can also type `chalega, kar dijiye`. The status changes to **Update verified**.
 4. Start a **New demo** in the same scenario and pick another offered day. When asked for a time slot, type `STOP`. The app acknowledges once and closes the composer.
 
-Use fictional details. The public demo simulates the transport system. The desk requires a password. The first page load can take about a minute if the free web service has gone idle.
+Use fictional details. The public demo simulates the transport system. The first page load can take about a minute if the free web service has gone idle.
+
+**Try the operations desk without a password.** Open [Delivery desk](https://dellivery-ndr-agent-xta7.onrender.com/ops) and click **Try Demo Desk**. Filter by **Address issue**, open **DEMO-002**, choose **Take over** and send a fictional reply. Inspect the conversation and timeline. Choose **Simulate customer STOP** and check that replies are blocked. These cases are independent of the customer demo. Use the dashboard’s **Refresh** button to keep working. Reloading the page starts over.
 
 To compare brand policies, choose **Cash payment unavailable**. The **Friendly brand** uses a casual greeting, supports all four languages and offers prepaid. The **Formal brand** uses a formal greeting, offers English and Hindi, and keeps cash on delivery. Try typing `pay online` with the Formal brand selected. The app asks you to reschedule instead, and STOP still works in all four languages.
 
@@ -22,7 +24,8 @@ To compare brand policies, choose **Cash payment unavailable**. The **Friendly b
 | Entry point | How to access it |
 | --- | --- |
 | [Customer demo](https://dellivery-ndr-agent-xta7.onrender.com/) | Open in a private window. No account or key is required. Each demo uses an isolated fictional shipment. |
-| [Hosted desk](https://dellivery-ndr-agent-xta7.onrender.com/ops) | Password only. Ask the project owner for private access or a walkthrough. The desk can read original messages and send replies. |
+| [Try Demo Desk](https://dellivery-ndr-agent-xta7.onrender.com/ops) | No password. Each visit gets separate fictional cases for up to 30 minutes. All actions are simulated. |
+| Hosted staff desk | Private password only. The project owner can demonstrate the connected account during the walkthrough. |
 | [Local desk](http://127.0.0.1:8000/ops) | Use the password you set as `DESK_PASSWORD` in the setup below. There is no username. Import fictional reports with your own sandbox key to populate the list. |
 | Judge API | The start request accepts the judge's sandbox key. A desk session is unnecessary. |
 

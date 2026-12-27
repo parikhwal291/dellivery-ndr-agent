@@ -21,8 +21,11 @@
     <label for="password">Desk password</label>
     <input type="password" id="password" autocomplete="current-password" required maxlength="256">
     <button class="primary" type="submit">Sign in</button>
+    <button id="try-demo" type="button">Try Demo Desk</button>
+    <small>No password needed. Explore fictional cases in this tab.</small>
   </form>
   <section id="desk" hidden aria-label="Operations console">
+    <p id="demo-info" hidden>Demo desk · Fictional cases only. Replies stay in this demo. Refreshing the page ends your visit. Use invented details.</p>
     <div class="heading">
       <div><h1>Delivery exceptions</h1><p id="period"></p></div>
       <button id="refresh">Refresh</button>
@@ -61,6 +64,7 @@
           <div id="actions" class="actions" hidden>
             <button class="primary" id="takeover">Take over</button>
             <button id="copy">Copy private chat link</button>
+            <button id="simulate-stop" hidden>Simulate customer STOP</button>
           </div>
           <p id="owned" hidden>Delivery desk owns this case. The bot and reminders are paused.</p>
         </div>
