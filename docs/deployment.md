@@ -63,7 +63,7 @@ Before deploying the transcript code to Render, run this from the project folder
 
 Expect `OK: Private transcript storage is ready.` The migration makes both the customer original and typed operator reply columns available. Existing message history stays intact. Older customer messages have no original text to recover. Running the command again is safe. A fresh setup already includes both columns.
 
-Accepted customer replies from private chats and judge sessions keep their original text in Neon. The public demo stores masked history. There is no HTTP route exposing the originals at this step. Customer history reads the masked column, and the private address confirmation still shows the proposed address for the customer to approve. Use fictional data for the hackathon.
+Accepted customer replies from private chats and judge sessions keep their original text in Neon. Only the signed-in desk can read those originals for its configured account. The public demo stores masked history. Customers can review their active address proposal and read replies from the desk in their private chat. Use fictional data for the hackathon.
 
 ## 4. Enable automatic NDR imports after database setup
 
@@ -126,14 +126,14 @@ An explicit request for a person goes to the desk. Two consecutive general clari
 
 ## 7. Customer chat
 
-Run one web process. The app uses the existing Neon schema. No extra package or database migration is required. From the repository root in Windows PowerShell, enable the local DNS workaround if needed and start a local demo with Gemini.
+Run one web process. Follow the [local setup](../README.md#run-locally) first. To try the optional Gemini demo, configure your free-tier key in `.env`. Run the following from the repository root in Windows PowerShell. Set `NEON_GOOGLE_DNS=1` only if your local connection needs the DNS workaround.
 
 ```powershell
-$env:NEON_GOOGLE_DNS="1"
 $env:POLLING_ENABLED="0"
 $env:EVAL_ENABLED="0"
+$env:CHAT_WORKERS="0"
 $env:GEMINI_ENABLED="1"
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn main:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
 Open [the local chat](http://127.0.0.1:8000/). The chat preview uses no database. Sending the first message creates an isolated demo in Neon. Use fictional details only. Demo data uses a separate account per session and remains in the database after the session expires. Exclude demo accounts from real metrics. Demo shipments simulate verification during the request. They have no external courier or payment connection. For a pincode correction, try `12345`, then `111111` (simulated unavailable), then `600001`. Confirm once. Choose **New demo** to start a different fictional parcel.

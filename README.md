@@ -17,6 +17,26 @@ Use fictional details. The public demo simulates the transport system. The desk 
 
 To compare brand policies, choose **Cash payment unavailable**. The **Friendly brand** uses a casual greeting, supports all four languages and offers prepaid. The **Formal brand** uses a formal greeting, offers English and Hindi, and keeps cash on delivery. Try typing `pay online` with the Formal brand selected. The app asks you to reschedule instead, and STOP still works in all four languages.
 
+## Test logins
+
+| Entry point | How to access it |
+| --- | --- |
+| [Customer demo](https://dellivery-ndr-agent-xta7.onrender.com/) | Open in a private window. No account or key is required. Each demo uses an isolated fictional shipment. |
+| [Hosted desk](https://dellivery-ndr-agent-xta7.onrender.com/ops) | Password only. Ask the project owner for private access or a walkthrough. The desk can read original messages and send replies. |
+| [Local desk](http://127.0.0.1:8000/ops) | Use the password you set as `DESK_PASSWORD` in the setup below. There is no username. Import fictional reports with your own sandbox key to populate the list. |
+| Judge API | The start request accepts the judge's sandbox key. A desk session is unnecessary. |
+
+## Feature status
+
+| Requirement | Status and evidence |
+| --- | --- |
+| M1 · Discovery | [Pilot workflow, scope, targets and risks](docs/discovery.md) |
+| M2–M4 · Delivery workflow | Implemented. Polling, four-language chat, confirmed writes, recovery and shipment history. [Architecture and data model](ARCHITECTURE.md) |
+| M5–M6 · Desk and safety | Implemented. Filters, metrics, takeover, masked model inputs, financial wording checks and persistent STOP. [Checks and limitations](docs/evaluation.md) |
+| G1 · Evaluation | Replay and cost per provisional rescue available. Confirmed delivery costs require rollout data. |
+| G2 · Brand settings | Two fictional profiles demonstrate tone, language and prepaid policy. |
+| Bonus | Sandbox pincode checks and native Hindi and Tamil replies implemented. Outbound voice calls are outside the pilot. |
+
 ## How it works
 
 A non-delivery report (NDR) records a failed delivery attempt. The transport management system (TMS) stores shipments, delivery changes and their history.
@@ -39,23 +59,28 @@ flowchart LR
 
 ## Run locally
 
-Use Python 3.13 and PowerShell from the repository root.
+Use Python 3.13 and PowerShell from the repository root. The copy command preserves any existing local settings. [Environment template](.env.example)
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
 ```
 
-The homepage preview and `/health` run without secrets. To send messages in the demo, set `DATABASE_URL` to your own Neon connection string in a local, ignored `.env` file. For a fresh database, create the tables once.
+The homepage preview and `/health` run without secrets. To send messages in the demo, set `DATABASE_URL` to your own Neon connection string in the local, ignored `.env` file. For a fresh database, create the tables once.
 
 ```powershell
 .\.venv\Scripts\python.exe setup_database.py --apply
 ```
 
-Start the local app and open [the local demo](http://127.0.0.1:8000/).
+For the local desk, set `TMS_API_KEY` in `.env` to your own [TMS sandbox](https://d2fx6o52qv8n2b.cloudfront.net/) key. Set `DESK_PASSWORD` to a unique local password of at least 24 characters. With your own fresh database, run `.\.venv\Scripts\python.exe poll_ndrs.py --pages 1` once to import one page of reports. Demo chats use separate accounts and stay out of this list.
+
+Start the local app with the environment file so the desk password and feature flags load too. Open [the local demo](http://127.0.0.1:8000/) or check [health](http://127.0.0.1:8000/health) for `{"status":"ok"}`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn main:app --env-file .env --host 127.0.0.1 --port 8000
 ```
 
 | Setting | When to use it |
@@ -71,7 +96,7 @@ See the [deployment guide](docs/deployment.md) for Render setup, existing databa
 
 ## Judge routes
 
-The hosted judge routes are enabled. Use your sandbox key and a fictional parcel. Unlike the public demo, confirmed actions here write to the supplied sandbox tenant.
+The hosted judge routes are enabled. For local evaluation set `EVAL_ENABLED=1` in `.env` and restart the server. Use your sandbox key and a fictional parcel. Confirmed actions write to the supplied sandbox tenant.
 
 | Request | JSON body | JSON response |
 | --- | --- | --- |
@@ -99,6 +124,14 @@ node --test tests/test_ops_visibility.js tests/test_ui_usability.js
 ```
 
 To regenerate the report, place the supplied pilot ZIP in `data/`, configure Neon and run `.\.venv\Scripts\python.exe -B -X utf8 replay.py --replay-cost-inr 0.00`. The amount is total additional spend across the whole replay. Add `--google-dns` if needed for local Neon name resolution. See the [discovery note](docs/discovery.md), [evaluation report](docs/evaluation.md), [replay results and command](docs/eval_report.md), and [Render checklist](docs/render-checklist.md).
+
+## AI usage log
+
+| Stage | AI assistance | How the work was checked |
+| --- | --- | --- |
+| Discovery and design | Codex helped analyse the brief, group failure reasons and plan the pilot. | Compared the workflow against the official requirements and counted the 2,000 supplied reports. |
+| Build and testing | Codex assisted with Python, SQL, browser code, invented test messages and documentation. | Ran tests for wrong dates, repeat confirmations, STOP, lost responses, desk takeover and blocked financial promises. Replayed all 300 examples and checked one hosted booking directly in the sandbox. |
+| Runtime model | Gemini 3.5 Flash-Lite can interpret approved timing signals. Local code validates suggestions and asks the customer to confirm. | Checked a fictional live timing request, tested the privacy gate with 96 private examples and ran the sample replay with Gemini disabled. [Evaluation details](docs/evaluation.md) |
 
 ## Pilot limits
 
