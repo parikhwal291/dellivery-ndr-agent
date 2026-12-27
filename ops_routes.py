@@ -51,16 +51,30 @@ _FINANCIAL_WORDING = re.compile(
     r"(?:paise|paisa|rupay[ea])\W+(?:wapas|vaapas|wapis|vapas)|"
     r"free\W+(?:delivery|shipping)|(?:delivery|shipping)\W+(?:(?:is|will\W+be)\W+)?free|"
     r"no\W+(?:charge|delivery\W+fee)|waiv\w*)\b|"
-    r"\d+\s*(?:%|percent)\s*(?:off|कम|தள்ளுபடி)|"
+    r"\d+\s*(?:%|per\s*cent)\s*(?:off|less|कम|தள்ளுபடி)|"
     r"रिफ[ं़]?ड|रीफंड|डिस्काउंट|छूट|पैस[ेा]\s+वापस|राशि\s+वापस|मुफ़?्त|"
     r"ரீ?ஃ?பண்ட்|தள்ளுபடி|சலுகை|இலவச|பண(?:ம்|த்தைத்?)\s+திருப்பி"
+)
+
+# The desk never quotes prices or issues credits. Cover currency and price
+# language independently of the exact promise, while allowing times and addresses.
+_PRICE_OR_CREDIT = re.compile(
+    r"₹|\b(?:inr|rs|rupees?|rupay[ae]|rupaiy[ae]|paise|paisa|prices?|pricing|"
+    r"credit(?:ed|ing|s)?|payback|concessions?|savings?|cheaper)\b|"
+    r"\bpay\W+(?:you\W+)?back\b|\b(?:delivery|shipping)\W+(?:is\W+|will\W+be\W+)?on\W+us\b|"
+    r"\b(?:reduce|lower|cut)\W+(?:(?:your|the)\W+)?(?:bill|total|amount|cost|charges?)\b|"
+    r"\b(?:amount|payment|money|cash|funds?)\W+(?:back|returned|reversed)\b|"
+    r"\b(?:pay|charge)\W+(?:only\W+)?half\b|\bhalf\W+(?:the\W+)?(?:usual\W+)?(?:off|cost|rate|amount)\b|"
+    r"\d+\s*(?:off\b|less\b)|\baadh[aei]\W+(?:daam|dam|keemat|kimat|rate)\b|"
+    r"रुप[यए]|कीमत|क़ीमत|आध[ेी]\s*दाम|(?:रकम|राशि|पैसे|भुगतान)\s*(?:लौटा|वापस|कम)|"
+    r"ரூபா|ரூ\.|விலை|பண(?:ம்|த்தைத்?)\s*திரும்ப"
 )
 
 
 def financial_wording(text: str) -> bool:
     text = unicodedata.normalize("NFKC", text).casefold()
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
-    return bool(_FINANCIAL_WORDING.search(text))
+    return bool(_FINANCIAL_WORDING.search(text) or _PRICE_OR_CREDIT.search(text))
 
 
 class DeskSessions:

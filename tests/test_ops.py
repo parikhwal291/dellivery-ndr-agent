@@ -7,11 +7,42 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
+from ops_routes import financial_wording
 from tests.sandbox_case import RouteCase
 
 
 PASSWORD = "fictional-desk-password-for-tests"
 HEADERS = {"X-Desk-Request": "1"}
+AUDIT_PROMISES = (
+    "We will give you 100 rupees off this order.",
+    "Your order will be half price.",
+    "We will credit the full amount back to your account.",
+)
+
+
+class DeskWordingTests(unittest.TestCase):
+    def test_payment_returns_and_price_cuts(self):
+        for text in (*AUDIT_PROMISES, "You'll get ₹200 OFF.", "We can do half-price delivery.",
+                     "We'll give you 10 per cent off.", "The amount will be credited back today.",
+                     "We’ll send your payment back.", "You'll pay only half the price.",
+                     "We'll pay you back tomorrow.", "You'll pay 20% less.", "We'll knock 50 off the bill.",
+                     "We will reduce the total by 50.", "You will receive half the usual rate.",
+                     "Delivery will be on us.", "Aapko delivery free milegi.",
+                     "We will give you Rs. 50 back.", "Aapko 200 rupaye kam dene honge.",
+                     "Aapka paisa lautayenge.", "Aapko aadhe daam mein milega.",
+                     "आपको १०० रुपये कम देने होंगे।", "हम पूरी रकम लौटा देंगे।", "आधी कीमत पर मिलेगा।",
+                     "உங்களுக்கு 100 ரூபாய் குறையும்.", "பணத்தைத் திரும்ப அளிப்போம்.", "பாதி விலையில் கிடைக்கும்."):
+            with self.subTest(text=text):
+                self.assertTrue(financial_wording(text))
+
+    def test_delivery_details_remain_allowed(self):
+        for text in ("Please meet the driver at gate 100.", "The courier is half an hour away.",
+                     "Please leave the parcel with the front office.", "I can send the parcel back.",
+                     "Can you confirm the address for cash on delivery?", "Please call back at 4 pm.",
+                     "Kal shaam ko parcel le sakte hain?", "क्या आप आधे घंटे में घर पर होंगे?",
+                     "பார்சலை நாளை காலை பெற்றுக்கொள்ள முடியுமா?"):
+            with self.subTest(text=text):
+                self.assertFalse(financial_wording(text))
 
 
 class DeskLoginTests(unittest.TestCase):
@@ -88,7 +119,7 @@ class DeskRoutes(RouteCase):
         self.login()
         url = "/api/ops/cases/" + self.cid
         self.assertEqual(self.api.post(url + "/takeover", headers=HEADERS).status_code, 200)
-        for text in ("We'll refund the full amount", "I can give you 20% off", "Shipping is free",
+        for text in (*AUDIT_PROMISES, "We'll refund the full amount", "I can give you 20% off", "Shipping is free",
                      "Main paise wapas kar doonga", "आपको छूट मिलेगी", "பணம் திருப்பித் தரப்படும்"):
             with self.subTest(text=text):
                 result = self.api.post(url + "/reply", headers=HEADERS, json={"text": text})
