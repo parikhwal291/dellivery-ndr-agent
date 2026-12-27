@@ -130,6 +130,8 @@ To regenerate the report, place the supplied pilot ZIP in `data/`, configure Neo
 
 ## AI usage log
 
+Claude helped with planning, prompt writing and code review. I ran the hosted checks myself.
+
 | Stage | AI assistance | How the work was checked |
 | --- | --- | --- |
 | Discovery and design | Codex helped analyse the brief, group failure reasons and plan the pilot. | Compared the workflow against the official requirements and counted the 2,000 supplied reports. |
