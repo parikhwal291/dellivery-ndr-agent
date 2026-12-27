@@ -86,6 +86,7 @@ The second route returns after the action and its bounded verification attempts.
 | --- | --- |
 | Supplied conversations | 300/300 expected outcomes across the four languages using a fake TMS, with Gemini disabled |
 | Lost successful responses | All 224 simulated writes verified by reading back the result |
+| Replay cost | ₹0.00 in additional charges across 300 chats ÷ 183 verified delivery changes = ₹0.00 per provisional rescue. [Cost assumptions](docs/evaluation.md#cost-per-rescue) |
 | Day 5 fresh messages | 16/20 before fixes and 20/20 after, including STOP, confirmation and date corrections |
 | Hosted sandbox booking | Both judge routes returned HTTP 200. One repeat `yes` left the TMS booking count at one. |
 
@@ -97,7 +98,7 @@ $env:RUN_NEON_TESTS = '0'
 node --test tests/test_ops_visibility.js tests/test_ui_usability.js
 ```
 
-The replay uses the separate pilot pack. See the [discovery note](docs/discovery.md), [evaluation report](docs/evaluation.md), [replay results and command](docs/eval_report.md), and [Render checklist](docs/render-checklist.md).
+To regenerate the report, place the supplied pilot ZIP in `data/`, configure Neon and run `.\.venv\Scripts\python.exe -B -X utf8 replay.py --replay-cost-inr 0.00`. The amount is total additional spend across the whole replay. Add `--google-dns` if needed for local Neon name resolution. See the [discovery note](docs/discovery.md), [evaluation report](docs/evaluation.md), [replay results and command](docs/eval_report.md), and [Render checklist](docs/render-checklist.md).
 
 ## Pilot limits
 

@@ -2,12 +2,21 @@
 
 **300/300 outcome matches (100.0%)** and **300/300 complete passes (100.0%)**.
 
-An outcome match requires the expected change exactly once in the simulated transport system. For cases without a change it requires the expected response and state with zero writes. A complete pass also checks the opening, reply templates in the sample language, confirmation before a change, shipment details and verification where applicable.
+An outcome match requires the expected change exactly once, with the correct fields, write sequence and verified result in the simulated transport system. For cases without a change it requires the expected response and state with zero writes. A complete pass also checks the opening, reply templates in the sample language, confirmation before a change, shipment details and verification where applicable.
 
 - The fake system applied 224 changes and dropped each first success response. The app read back the changed shipment in 224 cases.
 - 152/152 date and slot or full address checks passed.
 - 11/11 pincode correction cases passed in full.
-- 183 cases passed with a new slot, corrected address or prepaid switch. The replay incurred ₹0 in extra charges on the free plan. Actual cost per rescued shipment needs subsequent delivery and cost data.
+
+## Cost per provisional rescue
+
+**Cost per provisional rescue = ₹0.00 ÷ 183 = ₹0.00.**
+
+The run uses ₹0.00 in additional charges across all 300 cases, including failures. The default assumes free hosting and database capacity, simulated delivery messages and zero model calls. Each sample represents one isolated shipment. Only full passes with a verified reattempt, address update or prepaid switch count. Returns and opt-outs are excluded.
+
+Cost per delivered rescue is unavailable. The pack lacks subsequent delivery outcomes and pilot spend.
+
+## Results by action, language and failure reason
 
 | Expected action | Cases | Outcome matches | Complete passes |
 |---|---:|---:|---:|
@@ -42,6 +51,6 @@ None in this run.
 
 ## How to repeat it
 
-Run `python replay.py --google-dns` from the repository with the pilot zip in `data/` and DATABASE_URL in .env. Omit the flag when normal DNS works. The flag resolves the direct Neon hostname through Google. Each worker uses temporary PostgreSQL tables on its own connection. They disappear on disconnect. The app uses both local judge routes and no model.
+Run `python replay.py --google-dns --replay-cost-inr 0.00` from the repository with the pilot zip in `data/` and DATABASE_URL in .env. Omit the flag when normal DNS works. The flag resolves the direct Neon hostname through Google. Each worker uses temporary PostgreSQL tables on its own connection. They disappear on disconnect. The app uses both local judge routes and no model.
 
 The supplied cases are familiar examples. We use Tuesday 22 December 2026 at 10 am India time for delivery dates, accept any six-digit pincode in the fake service and advance reminder deadlines in the database. STOP gets two extra messages to check silence. Template checks share app wording and cannot judge translation quality. This run excludes live deployment, restarts and unseen chats.

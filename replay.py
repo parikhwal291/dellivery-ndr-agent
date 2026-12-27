@@ -4,6 +4,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
 from pathlib import Path
@@ -231,9 +232,11 @@ def replay(api, db, row):
                     expected += opening_message(row["reason_code"], language).removeprefix(GREETINGS[language])
                 if replies != [expected.strip()] or state != ("closed" if closed else "waiting"):
                     failures.add("safety reply or state")
-        action_ok = (list(kind for kind, _ in parcel.effects.values()) == [WRITES[action]]
-                     if action in WRITES else not parcel.posts and
-                     not failures.intersection({"safety reply or state", "reminder or handoff"}))
+        if action in WRITES:
+            action_ok = ([kind for kind, _ in parcel.effects.values()] == [WRITES[action]]
+                         and not failures.intersection({"fields", "verification", "block", "write sequence"}))
+        else:
+            action_ok = not parcel.posts and not failures.intersection({"safety reply or state", "reminder or handoff"})
         return failures, len(parcel.effects), parcel.read_back, action_ok
 
 
@@ -262,7 +265,13 @@ def samples():
     return rows
 
 
-def report(rows, results):
+def parse_rupees(value: str) -> Decimal:
+    if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", value):
+        raise argparse.ArgumentTypeError("Enter nonnegative rupees with up to two decimal places.")
+    return Decimal(value)
+
+
+def report(rows, results, *, replay_cost=Decimal("0")):
     cases = list(zip(rows, results, strict=True))
     passed = sum(not result[0] for result in results)
     actions = sum(result[3] for result in results)
@@ -270,13 +279,19 @@ def report(rows, results):
     verified = sum(result[2] for result in results)
     corrections = [res for row, res in cases if row["gold"].get("must_reject_pincode")]
     details = [res for row, res in cases if row["gold"]["action"] in ("address_update", "reattempt")]
-    recoveries = sum(not res[0] for row, res in cases
+    recoveries = sum(not res[0] and res[3] for row, res in cases
                      if row["gold"]["action"] in ("address_update", "reattempt", "prepaid"))
+    if recoveries:
+        unit_cost = (replay_cost / recoveries).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        cost_line = f"Cost per provisional rescue = ₹{replay_cost:.2f} ÷ {recoveries} = ₹{unit_cost:.2f}."
+    else:
+        cost_line = "Cost per provisional rescue is unavailable because no cases qualified."
     lines = [
         "# Rules-only conversation replay", "",
         f"**{actions}/{len(rows)} outcome matches ({actions/len(rows):.1%})** and "
         f"**{passed}/{len(rows)} complete passes ({passed/len(rows):.1%})**.", "",
-        "An outcome match requires the expected change exactly once in the simulated transport system. "
+        "An outcome match requires the expected change exactly once, with the correct fields, "
+        "write sequence and verified result in the simulated transport system. "
         "For cases without a change it requires the expected response and state with zero writes. "
         "A complete pass also checks the opening, reply templates in the sample language, "
         "confirmation before a change, shipment details and verification where applicable.", "",
@@ -284,9 +299,14 @@ def report(rows, results):
         f"The app read back the changed shipment in {verified} cases.",
         f"- {sum('fields' not in res[0] for res in details)}/{len(details)} date and slot or full address checks passed.",
         f"- {sum(not res[0] for res in corrections)}/{len(corrections)} pincode correction cases passed in full.",
-        f"- {recoveries} cases passed with a new slot, corrected address or prepaid switch. "
-        "The replay incurred ₹0 in extra charges on the free plan. Actual cost per rescued shipment "
-        "needs subsequent delivery and cost data.", "",
+        "", "## Cost per provisional rescue", "",
+        f"**{cost_line}**", "",
+        f"The run uses ₹{replay_cost:.2f} in additional charges across all {len(rows)} cases, including failures. "
+        "The default assumes free hosting and database capacity, simulated delivery messages and zero model calls. "
+        "Each sample represents one isolated shipment. Only full passes with a verified reattempt, "
+        "address update or prepaid switch count. Returns and opt-outs are excluded.", "",
+        "Cost per delivered rescue is unavailable. The pack lacks subsequent delivery outcomes and pilot spend.", "",
+        "## Results by action, language and failure reason", "",
     ]
     for title, label in (("Expected action", lambda r: r["gold"]["action"]),
                          ("Language", lambda r: r["language"]), ("Failure reason", lambda r: r["reason_code"])):
@@ -300,7 +320,7 @@ def report(rows, results):
     lines.append("")
     lines.extend([f"- {issue} — {count}" for issue, count in sorted(issues.items())] or ["None in this run."])
     lines.extend(["", "## How to repeat it", "",
-        "Run `python replay.py --google-dns` from the repository with the pilot zip in `data/` "
+        f"Run `python replay.py --google-dns --replay-cost-inr {replay_cost:.2f}` from the repository with the pilot zip in `data/` "
         "and DATABASE_URL in .env. Omit the flag when normal DNS works. The flag resolves the direct "
         "Neon hostname through Google. Each worker uses temporary PostgreSQL tables on its own connection. "
         "They disappear on disconnect. The app uses both local judge routes and no model.", "",
@@ -315,6 +335,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--google-dns", action="store_true")
     parser.add_argument("--workers", type=int, choices=range(1, 13), default=8)
+    parser.add_argument("--replay-cost-inr", type=parse_rupees, default=Decimal("0"),
+                        help="Total additional spend for this replay in rupees, including failed cases (default 0).")
     args = parser.parse_args()
     rows = samples()
     groups = [rows[i::args.workers] for i in range(args.workers)]
@@ -324,7 +346,7 @@ def main():
         for future in futures:
             results.extend(future.result())
             print(f"Replayed {len(results)} of {len(rows)}", flush=True)
-    summary = report([row for group in groups for row in group], results)
+    summary = report([row for group in groups for row in group], results, replay_cost=args.replay_cost_inr)
     (ROOT / "docs/eval_report.md").write_text(summary, encoding="utf-8")
     print(summary.splitlines()[2])
 
